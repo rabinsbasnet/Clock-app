@@ -182,3 +182,248 @@
 </section>
 
 </main>
+<script>
+const $ = id => document.getElementById(id);
+const show = (id, on) => $(id).classList.toggle('hidden', !on);
+const cap = s => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmtTime = iso => iso ? new Date(iso).toLocaleString('en-AU', { timeZone: 'Australia/Sydney', dateStyle: 'short', timeStyle: 'short' }) : '';
+const money = n => '$' + Number(n || 0).toFixed(2);
+let timerHandle = null;
+let rulesCache = [];
+
+// ---------- Theme ----------
+function applyTheme(t) {
+  document.documentElement.setAttribute('data-theme', t);
+  $('themeBtn').textContent = t === 'dark' ? 'Light mode' : 'Dark mode';
+}
+applyTheme(localStorage.getItem('theme') ||
+  (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+$('themeBtn').onclick = () => {
+  const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  localStorage.setItem('theme', next); applyTheme(next);
+};
+
+async function api(path, method = 'GET', body) {
+  const res = await fetch(path, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Something went wrong');
+  return data;
+}
+
+// ---------- Login ----------
+$('loginBtn').onclick = async () => {
+  $('loginErr').textContent = '';
+  try {
+    await api('/api/login', 'POST', { name: $('name').value.trim(), password: $('password').value });
+    start();
+  } catch (e) { $('loginErr').textContent = e.message; }
+};
+$('password').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
+$('logout').onclick = async () => { await api('/api/logout', 'POST'); location.reload(); };
+
+// ---------- Change password ----------
+$('pwBtn').onclick = () => $('pwBox').classList.toggle('hidden');
+$('pwSave').onclick = async () => {
+  $('pwErr').textContent = ''; $('pwOk').textContent = '';
+  try {
+    await api('/api/change-password', 'POST', { current: $('pwCurrent').value, next: $('pwNew').value });
+    $('pwCurrent').value = $('pwNew').value = '';
+    $('pwOk').textContent = 'Password changed.';
+  } catch (e) { $('pwErr').textContent = e.message; }
+};
+
+async function start() {
+  try {
+    const me = await api('/api/me');
+    show('login', false); show('logout', true); show('pwBtn', true);
+    $('who').textContent = me.name + ' · ' + cap(me.role);
+    show('who', true);
+    if (me.role === 'admin') { show('admin', true); loadPeople(); }
+    else { show('employee', true); loadEmployee(); }
+  } catch (e) { /* not logged in */ }
+}
+
+// ---------- Employee ----------
+async function loadEmployee() {
+  const { open, openBreak, recent, shifts } = await api('/api/clock/status');
+  const btn = $('clockBtn');
+  const bBtn = $('breakBtn');
+  clearInterval(timerHandle);
+  show('breakRow', !!open);
+  if (open) {
+    btn.textContent = 'Clock out'; btn.className = 'big out';
+    $('statusLine').textContent = openBreak
+      ? 'On a ' + (openBreak.paid ? 'paid' : 'unpaid') + ' break'
+      : 'Working since ' + fmtTime(open.clock_in);
+    const tick = () => {
+      const s = Math.floor((Date.now() - new Date(open.clock_in)) / 1000);
+      $('timer').textContent = [s / 3600, s / 60 % 60, s % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':');
+    };
+    tick(); timerHandle = setInterval(tick, 1000);
+    if (openBreak) {
+      bBtn.textContent = 'End break'; bBtn.className = 'brkEnd';
+      $('breakPaid').disabled = true;
+    } else {
+      bBtn.textContent = 'Start break'; bBtn.className = 'brk';
+      $('breakPaid').disabled = false;
+    }
+  } else {
+    btn.textContent = 'Clock in'; btn.className = 'big';
+    $('timer').textContent = '00:00:00';
+    $('statusLine').textContent = 'You are clocked out';
+  }
+  btn.onclick = async () => {
+    $('clockErr').textContent = '';
+    try { await api(open ? '/api/clock/out' : '/api/clock/in', 'POST'); loadEmployee(); }
+    catch (e) { $('clockErr').textContent = e.message; }
+  };
+  bBtn.onclick = async () => {
+    $('clockErr').textContent = '';
+    try {
+      if (openBreak) await api('/api/break/end', 'POST');
+      else await api('/api/break/start', 'POST', { paid: $('breakPaid').checked });
+      loadEmployee();
+    } catch (e) { $('clockErr').textContent = e.message; }
+  };
+  $('myShifts').innerHTML = '<tr><th>Date</th><th>Start</th><th>End</th></tr>' +
+    shifts.map(s => `<tr><td>${esc(s.shift_date)}</td><td>${esc(s.start_time)}</td><td>${esc(s.end_time)}</td></tr>`).join('');
+  $('myRecords').innerHTML = '<tr><th>In</th><th>Out</th><th>Breaks (hrs)</th><th>Paid hours</th></tr>' +
+    recent.map(r => `<tr><td>${fmtTime(r.clock_in)}</td><td>${fmtTime(r.clock_out)}</td><td>${r.break_hours}</td><td>${r.clock_out ? r.hours : ''}</td></tr>`).join('');
+}
+
+// ---------- Admin tabs ----------
+const TABS = ['people', 'shifts', 'rates', 'holidays', 'sheet'];
+$('adminTabs').onclick = e => {
+  const tab = e.target.dataset.tab; if (!tab) return;
+  document.querySelectorAll('#adminTabs button').forEach(b => b.classList.toggle('on', b === e.target));
+  TABS.forEach(t => show('tab-' + t, t === tab));
+  ({ people: loadPeople, shifts: loadShifts, rates: loadRules, holidays: loadHolidays, sheet: loadSheet })[tab]();
+};
+
+// ---------- Admin: employees ----------
+async function loadPeople() {
+  const users = await api('/api/admin/users');
+  $('people').innerHTML = '<tr><th>Name</th><th>Role</th><th>Hourly rate ($)</th><th>Casual loading (%)</th><th></th></tr>' +
+    users.map(u => `<tr><td>${esc(u.name)}</td>
+      <td><span class="pill ${u.role === 'admin' ? 'admin' : ''}">${cap(u.role)}</span></td>
+      <td><input type="number" step="0.01" value="${u.hourly_rate}" id="rate-${u.id}" style="width:100px"></td>
+      <td><input type="number" step="0.1" value="${u.loading_pct}" id="load-${u.id}" style="width:90px"></td>
+      <td><button class="small" onclick="saveRate(${u.id})">Save</button></td></tr>`).join('');
+  $('shiftUser').innerHTML = users.filter(u => u.role !== 'admin')
+    .map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join('');
+}
+async function saveRate(id) {
+  await api(`/api/admin/users/${id}/rate`, 'PUT', { hourly_rate: $('rate-' + id).value, loading_pct: $('load-' + id).value });
+  loadPeople();
+}
+$('addUser').onclick = async () => {
+  $('userErr').textContent = '';
+  try {
+    await api('/api/admin/users', 'POST', {
+      name: $('newName').value.trim(), password: $('newPass').value,
+      hourly_rate: $('newRate').value, loading_pct: $('newLoad').value
+    });
+    $('newName').value = $('newPass').value = $('newRate').value = $('newLoad').value = '';
+    loadPeople();
+  } catch (e) { $('userErr').textContent = e.message; }
+};
+
+// ---------- Admin: shifts ----------
+async function loadShifts() {
+  const shifts = await api('/api/admin/shifts');
+  $('shiftList').innerHTML = '<tr><th>Employee</th><th>Date</th><th>Start</th><th>End</th></tr>' +
+    shifts.map(s => `<tr><td>${esc(s.name)}</td><td>${esc(s.shift_date)}</td><td>${esc(s.start_time)}</td><td>${esc(s.end_time)}</td></tr>`).join('');
+}
+$('addShift').onclick = async () => {
+  await api('/api/admin/shifts', 'POST', {
+    user_id: $('shiftUser').value, shift_date: $('shiftDate').value,
+    start_time: $('shiftStart').value, end_time: $('shiftEnd').value
+  });
+  loadShifts();
+};
+
+// ---------- Admin: rate rules ----------
+async function loadRules() {
+  rulesCache = await api('/api/admin/rules');
+  $('rules').innerHTML = '<tr><th>Rate</th><th>Multiplier</th><th></th></tr>' +
+    rulesCache.map(r => `<tr><td>${esc(r.name)}</td>
+      <td><input type="number" step="0.01" value="${r.multiplier}" id="mult-${r.id}" style="width:100px"></td>
+      <td><button class="small" onclick="saveRule(${r.id})">Save</button>
+      ${r.kind === 'custom' ? `<button class="small danger" onclick="delRule(${r.id})">Delete</button>` : ''}</td></tr>`).join('');
+}
+async function saveRule(id) { await api('/api/admin/rules/' + id, 'PUT', { multiplier: $('mult-' + id).value }); loadRules(); }
+async function delRule(id) { if (confirm('Delete this rate?')) { await api('/api/admin/rules/' + id, 'DELETE'); loadRules(); } }
+$('addRule').onclick = async () => {
+  $('ruleErr').textContent = '';
+  try {
+    await api('/api/admin/rules', 'POST', { name: $('ruleName').value.trim(), multiplier: $('ruleMult').value });
+    $('ruleName').value = $('ruleMult').value = '';
+    loadRules();
+  } catch (e) { $('ruleErr').textContent = e.message; }
+};
+
+// ---------- Admin: holidays ----------
+async function loadHolidays() {
+  const list = await api('/api/admin/holidays');
+  $('holList').innerHTML = '<tr><th>Date</th><th>Name</th><th></th></tr>' +
+    list.map(h => `<tr><td>${esc(h.holiday_date)}</td><td>${esc(h.name)}</td>
+      <td><button class="small danger" onclick="delHol(${h.id})">Remove</button></td></tr>`).join('');
+}
+async function delHol(id) { await api('/api/admin/holidays/' + id, 'DELETE'); loadHolidays(); }
+$('addHol').onclick = async () => {
+  $('holErr').textContent = '';
+  try {
+    await api('/api/admin/holidays', 'POST', { holiday_date: $('holDate').value, name: $('holName').value.trim() });
+    $('holDate').value = $('holName').value = '';
+    loadHolidays();
+  } catch (e) { $('holErr').textContent = e.message; }
+};
+
+// ---------- Admin: timesheet ----------
+const toLocalInput = iso => {
+  if (!iso) return '';
+  const d = new Date(new Date(iso).toLocaleString('en-US', { timeZone: 'Australia/Sydney' }));
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+let sheetRows = [];
+async function loadSheet() {
+  if (!rulesCache.length) rulesCache = await api('/api/admin/rules');
+  sheetRows = await api('/api/admin/timesheet');
+  $('sheet').innerHTML = '<tr><th>Employee</th><th>In</th><th>Out</th><th>Unpaid break</th><th>Paid hrs</th><th>Rate type</th><th>Rate</th><th>Pay</th><th></th></tr>' +
+    sheetRows.map((r, i) => `<tr><td>${esc(r.name)}</td><td>${fmtTime(r.clock_in)}</td><td>${fmtTime(r.clock_out)}</td>
+      <td>${r.unpaid_break_hours}</td><td>${r.hours}</td><td>${esc(r.rate_type)}</td>
+      <td>${money(r.effective_rate)}</td><td>${money(r.pay)}</td>
+      <td><button class="small" onclick="editRow(${i})">Edit</button></td></tr>`).join('');
+}
+function editRow(i) {
+  const r = sheetRows[i];
+  const opts = '<option value="">Automatic</option>' +
+    rulesCache.map(x => `<option value="${x.id}" ${x.id === r.rule_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+  const tr = $('sheet').rows[i + 1];
+  tr.innerHTML = `<td>${esc(r.name)}</td>
+    <td><input type="datetime-local" id="e-in" value="${toLocalInput(r.clock_in)}"></td>
+    <td><input type="datetime-local" id="e-out" value="${toLocalInput(r.clock_out)}"></td>
+    <td colspan="3"><select id="e-rule">${opts}</select></td>
+    <td colspan="2"></td>
+    <td><button class="small" onclick="saveRow(${r.id})">Save</button></td>`;
+}
+async function saveRow(id) {
+  await api('/api/admin/records/' + id, 'PUT', {
+    clock_in: $('e-in').value ? new Date($('e-in').value + ':00+11:00').toISOString() : '',
+    clock_out: $('e-out').value ? new Date($('e-out').value + ':00+11:00').toISOString() : '',
+    rule_id: $('e-rule').value
+  });
+  loadSheet();
+}
+$('exportCsv').onclick = () => { window.location = '/api/admin/export.csv'; };
+
+start();
+</script>
+</body>
+</html>
