@@ -25,7 +25,38 @@ db.exec(`
     start_time TEXT NOT NULL,
     end_time TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS breaks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    record_id INTEGER NOT NULL,
+    start_at TEXT NOT NULL,
+    end_at TEXT,
+    paid INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS rate_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    multiplier REAL NOT NULL DEFAULT 1,
+    kind TEXT NOT NULL DEFAULT 'custom'
+  );
+  CREATE TABLE IF NOT EXISTS holidays (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    holiday_date TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL
+  );
 `);
+
+// Upgrade older databases: add new columns if missing.
+const userCols = db.prepare('PRAGMA table_info(users)').all().map(c => c.name);
+if (!userCols.includes('loading_pct')) db.exec('ALTER TABLE users ADD COLUMN loading_pct REAL NOT NULL DEFAULT 0');
+const recCols = db.prepare('PRAGMA table_info(records)').all().map(c => c.name);
+if (!recCols.includes('rule_id')) db.exec('ALTER TABLE records ADD COLUMN rule_id INTEGER');
+
+// Starter multipliers. The admin should check these against their award.
+const seed = db.prepare('INSERT OR IGNORE INTO rate_rules (name, multiplier, kind) VALUES (?, ?, ?)');
+seed.run('Weekday', 1, 'weekday');
+seed.run('Saturday', 1.25, 'saturday');
+seed.run('Sunday', 1.5, 'sunday');
+seed.run('Public holiday', 2.25, 'holiday');
 
 // First run: create the admin account. Change this password after you log in.
 if (!db.prepare('SELECT 1 FROM users WHERE role = ?').get('admin')) {
@@ -62,8 +93,7 @@ app.post('/api/login', (req, res) => {
 });
 app.post('/api/logout', (req, res) => { req.session = null; res.json({ ok: true }); });
 app.get('/api/me', needLogin, (req, res) => {
-  const u = db.prepare('SELECT id, name, role FROM users WHERE id = ?').get(req.session.uid);
-  res.json(u);
+  res.json(db.prepare('SELECT id, name, role FROM users WHERE id = ?').get(req.session.uid));
 });
 app.post('/api/change-password', needLogin, (req, res) => {
   const { current, next } = req.body;
@@ -72,17 +102,52 @@ app.post('/api/change-password', needLogin, (req, res) => {
     return res.status(400).json({ error: 'Current password is wrong' });
   if (!next || next.length < 6)
     return res.status(400).json({ error: 'New password must be at least 6 characters' });
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?')
-    .run(bcrypt.hashSync(next, 10), u.id);
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(next, 10), u.id);
   res.json({ ok: true });
 });
 
-// ---- Employee: clock in and out ----
+// ---- Pay helpers ----
+const localDate = iso => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
+const localDow = iso => new Date(new Date(iso).toLocaleString('en-US', { timeZone: 'Australia/Sydney' })).getDay();
+
+function pickRule(clockIn, ruleId) {
+  const rules = db.prepare('SELECT * FROM rate_rules').all();
+  if (ruleId) { const forced = rules.find(r => r.id === ruleId); if (forced) return forced; }
+  const day = localDate(clockIn);
+  if (db.prepare('SELECT 1 FROM holidays WHERE holiday_date = ?').get(day))
+    return rules.find(r => r.kind === 'holiday') || { name: 'Weekday', multiplier: 1 };
+  const dow = localDow(clockIn);
+  const kind = dow === 6 ? 'saturday' : dow === 0 ? 'sunday' : 'weekday';
+  return rules.find(r => r.kind === kind) || { name: 'Weekday', multiplier: 1 };
+}
+
+function breakHours(recordId, closeAt) {
+  const bs = db.prepare('SELECT * FROM breaks WHERE record_id = ?').all(recordId);
+  let paid = 0, unpaid = 0;
+  for (const b of bs) {
+    const end = b.end_at || closeAt;
+    if (!end) continue;
+    const h = Math.max(0, (new Date(end) - new Date(b.start_at)) / 36e5);
+    if (b.paid) paid += h; else unpaid += h;
+  }
+  return { paid, unpaid };
+}
+
+const round2 = n => Math.round(n * 100) / 100;
+
+// ---- Employee: clock and breaks ----
 app.get('/api/clock/status', needLogin, (req, res) => {
-  const open = db.prepare('SELECT * FROM records WHERE user_id = ? AND clock_out IS NULL').get(req.session.uid);
-  const recent = db.prepare('SELECT * FROM records WHERE user_id = ? ORDER BY id DESC LIMIT 20').all(req.session.uid);
-  const shifts = db.prepare('SELECT * FROM shifts WHERE user_id = ? ORDER BY shift_date DESC LIMIT 20').all(req.session.uid);
-  res.json({ open, recent, shifts });
+  const uid = req.session.uid;
+  const open = db.prepare('SELECT * FROM records WHERE user_id = ? AND clock_out IS NULL').get(uid);
+  const openBreak = open ? db.prepare('SELECT * FROM breaks WHERE record_id = ? AND end_at IS NULL').get(open.id) : null;
+  const recent = db.prepare('SELECT * FROM records WHERE user_id = ? ORDER BY id DESC LIMIT 20').all(uid)
+    .map(r => {
+      const total = r.clock_out ? (new Date(r.clock_out) - new Date(r.clock_in)) / 36e5 : 0;
+      const b = breakHours(r.id, r.clock_out);
+      return { ...r, hours: round2(total - b.unpaid), break_hours: round2(b.paid + b.unpaid) };
+    });
+  const shifts = db.prepare('SELECT * FROM shifts WHERE user_id = ? ORDER BY shift_date DESC LIMIT 20').all(uid);
+  res.json({ open, openBreak, recent, shifts });
 });
 app.post('/api/clock/in', needLogin, (req, res) => {
   const open = db.prepare('SELECT 1 FROM records WHERE user_id = ? AND clock_out IS NULL').get(req.session.uid);
@@ -91,29 +156,51 @@ app.post('/api/clock/in', needLogin, (req, res) => {
   res.json({ ok: true });
 });
 app.post('/api/clock/out', needLogin, (req, res) => {
-  const r = db.prepare('UPDATE records SET clock_out = ? WHERE user_id = ? AND clock_out IS NULL')
-    .run(new Date().toISOString(), req.session.uid);
-  if (!r.changes) return res.status(400).json({ error: 'Not clocked in' });
+  const open = db.prepare('SELECT * FROM records WHERE user_id = ? AND clock_out IS NULL').get(req.session.uid);
+  if (!open) return res.status(400).json({ error: 'Not clocked in' });
+  const now = new Date().toISOString();
+  // End any break that is still running.
+  db.prepare('UPDATE breaks SET end_at = ? WHERE record_id = ? AND end_at IS NULL').run(now, open.id);
+  db.prepare('UPDATE records SET clock_out = ? WHERE id = ?').run(now, open.id);
+  res.json({ ok: true });
+});
+app.post('/api/break/start', needLogin, (req, res) => {
+  const open = db.prepare('SELECT * FROM records WHERE user_id = ? AND clock_out IS NULL').get(req.session.uid);
+  if (!open) return res.status(400).json({ error: 'Clock in first' });
+  if (db.prepare('SELECT 1 FROM breaks WHERE record_id = ? AND end_at IS NULL').get(open.id))
+    return res.status(400).json({ error: 'Already on a break' });
+  const paid = req.body.paid ? 1 : 0;
+  db.prepare('INSERT INTO breaks (record_id, start_at, paid) VALUES (?, ?, ?)').run(open.id, new Date().toISOString(), paid);
+  res.json({ ok: true });
+});
+app.post('/api/break/end', needLogin, (req, res) => {
+  const open = db.prepare('SELECT * FROM records WHERE user_id = ? AND clock_out IS NULL').get(req.session.uid);
+  if (!open) return res.status(400).json({ error: 'Not clocked in' });
+  const r = db.prepare('UPDATE breaks SET end_at = ? WHERE record_id = ? AND end_at IS NULL').run(new Date().toISOString(), open.id);
+  if (!r.changes) return res.status(400).json({ error: 'Not on a break' });
   res.json({ ok: true });
 });
 
-// ---- Admin only ----
+// ---- Admin: employees ----
 app.get('/api/admin/users', needLogin, needAdmin, (req, res) => {
-  res.json(db.prepare('SELECT id, name, role, hourly_rate FROM users ORDER BY name').all());
+  res.json(db.prepare('SELECT id, name, role, hourly_rate, loading_pct FROM users ORDER BY name').all());
 });
 app.post('/api/admin/users', needLogin, needAdmin, (req, res) => {
-  const { name, password, hourly_rate } = req.body;
+  const { name, password, hourly_rate, loading_pct } = req.body;
   if (!name || !password) return res.status(400).json({ error: 'Name and password needed' });
   try {
-    db.prepare('INSERT INTO users (name, password_hash, hourly_rate) VALUES (?, ?, ?)')
-      .run(name, bcrypt.hashSync(password, 10), Number(hourly_rate) || 0);
+    db.prepare('INSERT INTO users (name, password_hash, hourly_rate, loading_pct) VALUES (?, ?, ?, ?)')
+      .run(name, bcrypt.hashSync(password, 10), Number(hourly_rate) || 0, Number(loading_pct) || 0);
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: 'That name already exists' }); }
 });
 app.put('/api/admin/users/:id/rate', needLogin, needAdmin, (req, res) => {
-  db.prepare('UPDATE users SET hourly_rate = ? WHERE id = ?').run(Number(req.body.hourly_rate) || 0, req.params.id);
+  db.prepare('UPDATE users SET hourly_rate = ?, loading_pct = ? WHERE id = ?')
+    .run(Number(req.body.hourly_rate) || 0, Number(req.body.loading_pct) || 0, req.params.id);
   res.json({ ok: true });
 });
+
+// ---- Admin: shifts ----
 app.post('/api/admin/shifts', needLogin, needAdmin, (req, res) => {
   const { user_id, shift_date, start_time, end_time } = req.body;
   db.prepare('INSERT INTO shifts (user_id, shift_date, start_time, end_time) VALUES (?, ?, ?, ?)')
@@ -121,25 +208,93 @@ app.post('/api/admin/shifts', needLogin, needAdmin, (req, res) => {
   res.json({ ok: true });
 });
 app.get('/api/admin/shifts', needLogin, needAdmin, (req, res) => {
-  res.json(db.prepare(`SELECT s.*, u.name FROM shifts s JOIN users u ON u.id = s.user_id ORDER BY shift_date DESC`).all());
+  res.json(db.prepare('SELECT s.*, u.name FROM shifts s JOIN users u ON u.id = s.user_id ORDER BY shift_date DESC').all());
 });
 
+// ---- Admin: rate rules and holidays ----
+app.get('/api/admin/rules', needLogin, needAdmin, (req, res) => {
+  res.json(db.prepare('SELECT * FROM rate_rules ORDER BY id').all());
+});
+app.post('/api/admin/rules', needLogin, needAdmin, (req, res) => {
+  const { name, multiplier } = req.body;
+  if (!name) return res.status(400).json({ error: 'Name needed' });
+  try {
+    db.prepare('INSERT INTO rate_rules (name, multiplier, kind) VALUES (?, ?, ?)').run(name, Number(multiplier) || 1, 'custom');
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: 'That rate name already exists' }); }
+});
+app.put('/api/admin/rules/:id', needLogin, needAdmin, (req, res) => {
+  db.prepare('UPDATE rate_rules SET multiplier = ? WHERE id = ?').run(Number(req.body.multiplier) || 1, req.params.id);
+  res.json({ ok: true });
+});
+app.delete('/api/admin/rules/:id', needLogin, needAdmin, (req, res) => {
+  db.prepare("DELETE FROM rate_rules WHERE id = ? AND kind = 'custom'").run(req.params.id);
+  res.json({ ok: true });
+});
+app.get('/api/admin/holidays', needLogin, needAdmin, (req, res) => {
+  res.json(db.prepare('SELECT * FROM holidays ORDER BY holiday_date DESC').all());
+});
+app.post('/api/admin/holidays', needLogin, needAdmin, (req, res) => {
+  const { holiday_date, name } = req.body;
+  if (!holiday_date) return res.status(400).json({ error: 'Date needed' });
+  try {
+    db.prepare('INSERT INTO holidays (holiday_date, name) VALUES (?, ?)').run(holiday_date, name || 'Public holiday');
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: 'That date is already a holiday' }); }
+});
+app.delete('/api/admin/holidays/:id', needLogin, needAdmin, (req, res) => {
+  db.prepare('DELETE FROM holidays WHERE id = ?').run(req.params.id);
+  res.json({ ok: true });
+});
+
+// ---- Admin: fix a record (forgot to clock out, wrong rate type) ----
+app.put('/api/admin/records/:id', needLogin, needAdmin, (req, res) => {
+  const { clock_in, clock_out, rule_id } = req.body;
+  const r = db.prepare('SELECT * FROM records WHERE id = ?').get(req.params.id);
+  if (!r) return res.status(404).json({ error: 'Record not found' });
+  db.prepare('UPDATE records SET clock_in = ?, clock_out = ?, rule_id = ? WHERE id = ?').run(
+    clock_in ? new Date(clock_in).toISOString() : r.clock_in,
+    clock_out ? new Date(clock_out).toISOString() : r.clock_out,
+    rule_id ? Number(rule_id) : null,
+    r.id
+  );
+  res.json({ ok: true });
+});
+
+// ---- Admin: timesheet and CSV ----
 function timesheetRows() {
   const rows = db.prepare(`
-    SELECT r.id, u.name, u.hourly_rate, r.clock_in, r.clock_out
+    SELECT r.id, r.rule_id, u.name, u.hourly_rate, u.loading_pct, r.clock_in, r.clock_out
     FROM records r JOIN users u ON u.id = r.user_id
     ORDER BY r.clock_in DESC`).all();
   return rows.map(r => {
-    const hours = r.clock_out ? (new Date(r.clock_out) - new Date(r.clock_in)) / 36e5 : 0;
-    return { ...r, hours: Math.round(hours * 100) / 100, pay: Math.round(hours * r.hourly_rate * 100) / 100 };
+    const rule = pickRule(r.clock_in, r.rule_id);
+    const total = r.clock_out ? (new Date(r.clock_out) - new Date(r.clock_in)) / 36e5 : 0;
+    const b = breakHours(r.id, r.clock_out);
+    const paidHours = Math.max(0, total - b.unpaid);
+    const hourly = r.hourly_rate * rule.multiplier * (1 + r.loading_pct / 100);
+    return {
+      ...r,
+      rate_type: rule.name,
+      multiplier: rule.multiplier,
+      unpaid_break_hours: round2(b.unpaid),
+      paid_break_hours: round2(b.paid),
+      hours: round2(paidHours),
+      effective_rate: round2(hourly),
+      pay: round2(paidHours * hourly)
+    };
   });
 }
 app.get('/api/admin/timesheet', needLogin, needAdmin, (req, res) => res.json(timesheetRows()));
 app.get('/api/admin/export.csv', needLogin, needAdmin, (req, res) => {
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const lines = ['Employee,Date,Clock In,Clock Out,Hours,Hourly Rate,Pay'];
+  const lines = ['Employee,Date,Clock In,Clock Out,Unpaid Break Hrs,Paid Break Hrs,Paid Hours,Base Rate,Casual Loading %,Rate Type,Multiplier,Effective Rate,Pay'];
   for (const r of timesheetRows()) {
-    lines.push([q(r.name), q(r.clock_in.slice(0, 10)), q(r.clock_in), q(r.clock_out || ''), r.hours, r.hourly_rate, r.pay].join(','));
+    lines.push([
+      q(r.name), q(localDate(r.clock_in)), q(r.clock_in), q(r.clock_out || ''),
+      r.unpaid_break_hours, r.paid_break_hours, r.hours, r.hourly_rate, r.loading_pct,
+      q(r.rate_type), r.multiplier, r.effective_rate, r.pay
+    ].join(','));
   }
   res.setHeader('Content-Type', 'text/csv');
   res.setHeader('Content-Disposition', 'attachment; filename="timesheet.csv"');
