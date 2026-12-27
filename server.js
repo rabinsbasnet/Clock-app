@@ -130,4 +130,21 @@ function timesheetRows() {
     FROM records r JOIN users u ON u.id = r.user_id
     ORDER BY r.clock_in DESC`).all();
   return rows.map(r => {
-    const hours
+    const hours = r.clock_out ? (new Date(r.clock_out) - new Date(r.clock_in)) / 36e5 : 0;
+    return { ...r, hours: Math.round(hours * 100) / 100, pay: Math.round(hours * r.hourly_rate * 100) / 100 };
+  });
+}
+app.get('/api/admin/timesheet', needLogin, needAdmin, (req, res) => res.json(timesheetRows()));
+app.get('/api/admin/export.csv', needLogin, needAdmin, (req, res) => {
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const lines = ['Employee,Date,Clock In,Clock Out,Hours,Hourly Rate,Pay'];
+  for (const r of timesheetRows()) {
+    lines.push([q(r.name), q(r.clock_in.slice(0, 10)), q(r.clock_in), q(r.clock_out || ''), r.hours, r.hourly_rate, r.pay].join(','));
+  }
+  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Disposition', 'attachment; filename="timesheet.csv"');
+  res.send(lines.join('\n'));
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log('Clock app running on port ' + PORT));
