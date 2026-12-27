@@ -184,7 +184,6 @@
     <table id="cycleTable"></table>
   </div>
 
-  
   <div id="tab-sheet" class="card hidden">
     <div class="row">
       <h3 style="flex:1;margin:0">Timesheet</h3>
@@ -196,7 +195,7 @@
 </section>
 
 </main>
-<script>
+  <script>
 const $ = id => document.getElementById(id);
 const show = (id, on) => $(id).classList.toggle('hidden', !on);
 const cap = s => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1);
@@ -316,7 +315,9 @@ $('adminTabs').onclick = e => {
   const tab = e.target.dataset.tab; if (!tab) return;
   document.querySelectorAll('#adminTabs button').forEach(b => b.classList.toggle('on', b === e.target));
   TABS.forEach(t => show('tab-' + t, t === tab));
-    ({ people: loadPeople, shifts: loadShifts, rates: loadRules, holidays: loadHolidays, cycles: loadCycle, sheet: loadSheet })[tab]();
+  ({ people: loadPeople, shifts: loadShifts, rates: loadRules, holidays: loadHolidays, cycles: loadCycle, sheet: loadSheet })[tab]();
+};
+
 // ---------- Admin: employees ----------
 async function loadPeople() {
   const users = await api('/api/admin/users');
@@ -396,6 +397,27 @@ $('addHol').onclick = async () => {
   } catch (e) { $('holErr').textContent = e.message; }
 };
 
+// ---------- Admin: pay cycles ----------
+const todayLocal = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
+function shiftDate(dateStr, days) {
+  const d = new Date(dateStr + 'T00:00:00'); d.setDate(d.getDate() + days);
+  return d.toLocaleDateString('en-CA');
+}
+async function loadCycle() {
+  if (!$('cycleDate').value) $('cycleDate').value = todayLocal();
+  const c = await api('/api/admin/cycle?date=' + $('cycleDate').value);
+  $('cycleLabel').textContent = 'Monday ' + c.start + ' to Sunday ' + c.end;
+  $('cycleTable').innerHTML = '<tr><th>Employee</th><th>Shifts</th><th>Paid hours</th><th>Pay</th></tr>' +
+    (c.people.length
+      ? c.people.map(p => `<tr><td>${esc(p.name)}</td><td>${p.shifts}</td><td>${p.hours}</td><td>${money(p.pay)}</td></tr>`).join('')
+      : '<tr><td colspan="4">No hours recorded this week.</td></tr>') +
+    `<tr><th>Total</th><th></th><th>${c.total.hours}</th><th>${money(c.total.pay)}</th></tr>`;
+}
+$('cycleDate').onchange = loadCycle;
+$('cyclePrev').onclick = () => { $('cycleDate').value = shiftDate($('cycleDate').value || todayLocal(), -7); loadCycle(); };
+$('cycleNext').onclick = () => { $('cycleDate').value = shiftDate($('cycleDate').value || todayLocal(), 7); loadCycle(); };
+$('cycleExport').onclick = () => { window.location = '/api/admin/cycle.csv?date=' + ($('cycleDate').value || todayLocal()); };
+
 // ---------- Admin: timesheet ----------
 const toLocalInput = iso => {
   if (!iso) return '';
@@ -434,27 +456,6 @@ async function saveRow(id) {
   loadSheet();
 }
 $('exportCsv').onclick = () => { window.location = '/api/admin/export.csv'; };
-
-// ---------- Admin: pay cycles ----------
-const todayLocal = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
-function shiftDate(dateStr, days) {
-  const d = new Date(dateStr + 'T00:00:00'); d.setDate(d.getDate() + days);
-  return d.toLocaleDateString('en-CA');
-}
-async function loadCycle() {
-  if (!$('cycleDate').value) $('cycleDate').value = todayLocal();
-  const c = await api('/api/admin/cycle?date=' + $('cycleDate').value);
-  $('cycleLabel').textContent = 'Monday ' + c.start + ' to Sunday ' + c.end;
-  $('cycleTable').innerHTML = '<tr><th>Employee</th><th>Shifts</th><th>Paid hours</th><th>Pay</th></tr>' +
-    (c.people.length
-      ? c.people.map(p => `<tr><td>${esc(p.name)}</td><td>${p.shifts}</td><td>${p.hours}</td><td>${money(p.pay)}</td></tr>`).join('')
-      : '<tr><td colspan="4">No hours recorded this week.</td></tr>') +
-    `<tr><th>Total</th><th></th><th>${c.total.hours}</th><th>${money(c.total.pay)}</th></tr>`;
-}
-$('cycleDate').onchange = loadCycle;
-$('cyclePrev').onclick = () => { $('cycleDate').value = shiftDate($('cycleDate').value || todayLocal(), -7); loadCycle(); };
-$('cycleNext').onclick = () => { $('cycleDate').value = shiftDate($('cycleDate').value || todayLocal(), 7); loadCycle(); };
-$('cycleExport').onclick = () => { window.location = '/api/admin/cycle.csv?date=' + ($('cycleDate').value || todayLocal()); };
 
 start();
 </script>
