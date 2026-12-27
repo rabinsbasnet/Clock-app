@@ -54,8 +54,8 @@ if (!recCols.includes('rule_id')) db.exec('ALTER TABLE records ADD COLUMN rule_i
 // Starter multipliers. The admin should check these against their award.
 const seed = db.prepare('INSERT OR IGNORE INTO rate_rules (name, multiplier, kind) VALUES (?, ?, ?)');
 seed.run('Weekday', 1, 'weekday');
-seed.run('Saturday', 1.25, 'saturday');
-seed.run('Sunday', 1.5, 'sunday');
+seed.run('Saturday', 1, 'saturday');
+seed.run('Sunday', 1, 'sunday');
 seed.run('Public holiday', 2.25, 'holiday');
 
 // First run: create the admin account. Change this password after you log in.
@@ -301,5 +301,58 @@ app.get('/api/admin/export.csv', needLogin, needAdmin, (req, res) => {
   res.send(lines.join('\n'));
 });
 
+// ---- Admin: weekly pay cycles (Monday to Sunday, Sydney time) ----
+function weekBounds(anyDate) {
+  const d = new Date(anyDate + 'T00:00:00');
+  const dow = (d.getDay() + 6) % 7; // Monday = 0
+  const start = new Date(d); start.setDate(d.getDate() - dow);
+  const end = new Date(start); end.setDate(start.getDate() + 6);
+  const f = x => x.toLocaleDateString('en-CA');
+  return { start: f(start), end: f(end) };
+}
+
+function cycleRows(anyDate) {
+  const { start, end } = weekBounds(anyDate);
+  const rows = timesheetRows().filter(r => {
+    const day = localDate(r.clock_in);
+    return day >= start && day <= end;
+  });
+  const byPerson = {};
+  for (const r of rows) {
+    const p = byPerson[r.name] || (byPerson[r.name] = { name: r.name, shifts: 0, hours: 0, pay: 0 });
+    p.shifts += 1;
+    p.hours = round2(p.hours + r.hours);
+    p.pay = round2(p.pay + r.pay);
+  }
+  const people = Object.values(byPerson).sort((a, b) => a.name.localeCompare(b.name));
+  const total = {
+    hours: round2(people.reduce((s, p) => s + p.hours, 0)),
+    pay: round2(people.reduce((s, p) => s + p.pay, 0))
+  };
+  return { start, end, people, total, rows };
+}
+
+app.get('/api/admin/cycle', needLogin, needAdmin, (req, res) => {
+  const date = req.query.date || localDate(new Date().toISOString());
+  const c = cycleRows(date);
+  res.json({ start: c.start, end: c.end, people: c.people, total: c.total });
+});
+
+app.get('/api/admin/cycle.csv', needLogin, needAdmin, (req, res) => {
+  const date = req.query.date || localDate(new Date().toISOString());
+  const c = cycleRows(date);
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const lines = ['Pay Cycle Start,Pay Cycle End,Employee,Date,Clock In,Clock Out,Unpaid Break Hrs,Paid Break Hrs,Paid Hours,Base Rate,Casual Loading %,Rate Type,Multiplier,Effective Rate,Pay'];
+  for (const r of c.rows) {
+    lines.push([
+      c.start, c.end, q(r.name), q(localDate(r.clock_in)), q(r.clock_in), q(r.clock_out || ''),
+      r.unpaid_break_hours, r.paid_break_hours, r.hours, r.hourly_rate, r.loading_pct,
+      q(r.rate_type), r.multiplier, r.effective_rate, r.pay
+    ].join(','));
+  }
+  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Disposition', `attachment; filename="pay-cycle-${c.start}.csv"`);
+  res.send(lines.join('\n'));
+});
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log('Clock app running on port ' + PORT));
