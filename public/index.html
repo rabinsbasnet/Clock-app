@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clock In</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f4f5f7; color: #1a1a1a; }
+  header { background: #1f3a5f; color: #fff; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  main { max-width: 900px; margin: 0 auto; padding: 18px; }
+  .card { background: #fff; border-radius: 12px; padding: 18px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); overflow-x: auto; }
+  input, select, button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid #ccd; }
+  button { background: #1f3a5f; color: #fff; border: 0; cursor: pointer; }
+  button.big { width: 100%; padding: 22px; font-size: 1.4rem; }
+  button.out { background: #b3261e; }
+  button.ghost { background: transparent; border: 1px solid #fff; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .tabs button { background: #e3e7ee; color: #1a1a1a; }
+  .tabs button.on { background: #1f3a5f; color: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; }
+  .timer { font-size: 2.2rem; text-align: center; margin: 14px 0; font-variant-numeric: tabular-nums; }
+  .err { color: #b3261e; min-height: 1.2em; }
+  .ok { color: #1b7a3a; min-height: 1.2em; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Clock In</strong>
+  <span id="who"></span>
+  <span>
+    <button class="ghost hidden" id="pwBtn">Password</button>
+    <button class="ghost hidden" id="logout">Log out</button>
+  </span>
+</header>
+<main>
+
+<!-- LOGIN -->
+<section id="login" class="card">
+  <h2>Log in</h2>
+  <div class="row">
+    <input id="name" placeholder="Name" autocomplete="username">
+    <input id="password" type="password" placeholder="Password" autocomplete="current-password">
+    <button id="loginBtn">Log in</button>
+  </div>
+  <div class="err" id="loginErr"></div>
+</section>
+
+<!-- CHANGE PASSWORD -->
+<section id="pwBox" class="card hidden">
+  <h3>Change password</h3>
+  <div class="row">
+    <input id="pwCurrent" type="password" placeholder="Current password">
+    <input id="pwNew" type="password" placeholder="New password (6+ characters)">
+    <button id="pwSave">Save</button>
+  </div>
+  <div class="err" id="pwErr"></div>
+  <div class="ok" id="pwOk"></div>
+</section>
+
+<!-- EMPLOYEE -->
+<section id="employee" class="hidden">
+  <div class="card">
+    <div class="timer" id="timer">00:00:00</div>
+    <button class="big" id="clockBtn">Clock in</button>
+    <div class="err" id="clockErr"></div>
+  </div>
+  <div class="card">
+    <h3>My shifts</h3>
+    <table id="myShifts"></table>
+  </div>
+  <div class="card">
+    <h3>My recent hours</h3>
+    <table id="myRecords"></table>
+  </div>
+</section>
+
+<!-- ADMIN -->
+<section id="admin" class="hidden">
+  <div class="row tabs" id="adminTabs">
+    <button data-tab="people" class="on">Employees</button>
+    <button data-tab="shifts">Shifts</button>
+    <button data-tab="sheet">Timesheet</button>
+  </div>
+
+  <div id="tab-people" class="card">
+    <h3>Add employee</h3>
+    <div class="row">
+      <input id="newName" placeholder="Name">
+      <input id="newPass" type="password" placeholder="Password">
+      <input id="newRate" type="number" step="0.01" placeholder="Hourly rate">
+      <button id="addUser">Add</button>
+    </div>
+    <div class="err" id="userErr"></div>
+    <table id="people"></table>
+  </div>
+
+  <div id="tab-shifts" class="card hidden">
+    <h3>Add shift</h3>
+    <div class="row">
+      <select id="shiftUser"></select>
+      <input id="shiftDate" type="date">
+      <input id="shiftStart" type="time">
+      <input id="shiftEnd" type="time">
+      <button id="addShift">Add</button>
+    </div>
+    <table id="shiftList"></table>
+  </div>
+
+  <div id="tab-sheet" class="card hidden">
+    <div class="row">
+      <h3 style="flex:1;margin:0">Timesheet</h3>
+      <button id="exportCsv">Export CSV</button>
+    </div>
+    <table id="sheet"></table>
+  </div>
+</section>
+
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const show = (id, on) => $(id).classList.toggle('hidden', !on);
+let timerHandle = null;
+
+async function api(path, method = 'GET', body) {
+  const res = await fetch(path, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Something went wrong');
+  return data;
+}
+
+const fmtTime = iso => iso ? new Date(iso).toLocaleString() : '';
+const hoursBetween = (a, b) => b ? ((new Date(b) - new Date(a)) / 36e5).toFixed(2) : '';
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---------- Login ----------
+$('loginBtn').onclick = async () => {
+  $('loginErr').textContent = '';
+  try {
+    await api('/api/login', 'POST', { name: $('name').value.trim(), password: $('password').value });
+    start();
+  } catch (e) { $('loginErr').textContent = e.message; }
+};
+$('password').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
+$('logout').onclick = async () => { await api('/api/logout', 'POST'); location.reload(); };
+
+// ---------- Change password ----------
+$('pwBtn').onclick = () => $('pwBox').classList.toggle('hidden');
+$('pwSave').onclick = async () => {
+  $('pwErr').textContent = ''; $('pwOk').textContent = '';
+  try {
+    await api('/api/change-password', 'POST', { current: $('pwCurrent').value, next: $('pwNew').value });
+    $('pwCurrent').value = $('pwNew').value = '';
+    $('pwOk').textContent = 'Password changed.';
+  } catch (e) { $('pwErr').textContent = e.message; }
+};
+
+async function start() {
+  try {
+    const me = await api('/api/me');
+    show('login', false); show('logout', true); show('pwBtn', true);
+    $('who').textContent = me.name + (me.role === 'admin' ? ' (admin)' : '');
+    if (me.role === 'admin') { show('admin', true); loadPeople(); }
+    else { show('employee', true); loadEmployee(); }
+  } catch (e) { /* not logged in, stay on login */ }
+}
+
+// ---------- Employee ----------
+async function loadEmployee() {
+  const { open, recent, shifts } = await api('/api/clock/status');
+  const btn = $('clockBtn');
+  clearInterval(timerHandle);
+  if (open) {
+    btn.textContent = 'Clock out'; btn.className = 'big out';
+    const tick = () => {
+      const s = Math.floor((Date.now() - new Date(open.clock_in)) / 1000);
+      $('timer').textContent = [s / 3600, s / 60 % 60, s % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':');
+    };
+    tick(); timerHandle = setInterval(tick, 1000);
+  } else {
+    btn.textContent = 'Clock in'; btn.className = 'big';
+    $('timer').textContent = '00:00:00';
+  }
+  btn.onclick = async () => {
+    $('clockErr').textContent = '';
+    try { await api(open ? '/api/clock/out' : '/api/clock/in', 'POST'); loadEmployee(); }
+    catch (e) { $('clockErr').textContent = e.message; }
+  };
+  $('myShifts').innerHTML = '<tr><th>Date</th><th>Start</th><th>End</th></tr>' +
+    shifts.map(s => `<tr><td>${esc(s.shift_date)}</td><td>${esc(s.start_time)}</td><td>${esc(s.end_time)}</td></tr>`).join('');
+  $('myRecords').innerHTML = '<tr><th>In</th><th>Out</th><th>Hours</th></tr>' +
+    recent.map(r => `<tr><td>${fmtTime(r.clock_in)}</td><td>${fmtTime(r.clock_out)}</td><td>${hoursBetween(r.clock_in, r.clock_out)}</td></tr>`).join('');
+}
+
+// ---------- Admin ----------
+$('adminTabs').onclick = e => {
+  const tab = e.target.dataset.tab; if (!tab) return;
+  document.querySelectorAll('#adminTabs button').forEach(b => b.classList.toggle('on', b === e.target));
+  ['people', 'shifts', 'sheet'].forEach(t => show('tab-' + t, t === tab));
+  if (tab === 'people') loadPeople();
+  if (tab === 'shifts') loadShifts();
+  if (tab === 'sheet') loadSheet();
+};
+
+async function loadPeople() {
+  const users = await api('/api/admin/users');
+  $('people').innerHTML = '<tr><th>Name</th><th>Role</th><th>Hourly rate</th><th></th></tr>' +
+    users.map(u => `<tr><td>${esc(u.name)}</td><td>${esc(u.role)}</td>
+      <td><input type="number" step="0.01" value="${u.hourly_rate}" id="rate-${u.id}" style="width:100px"></td>
+      <td><button onclick="saveRate(${u.id})">Save</button></td></tr>`).join('');
+  $('shiftUser').innerHTML = users.filter(u => u.role !== 'admin')
+    .map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join('');
+}
+async function saveRate(id) {
+  await api(`/api/admin/users/${id}/rate`, 'PUT', { hourly_rate: $('rate-' + id).value });
+  loadPeople();
+}
+$('addUser').onclick = async () => {
+  $('userErr').textContent = '';
+  try {
+    await api('/api/admin/users', 'POST', {
+      name: $('newName').value.trim(), password: $('newPass').value, hourly_rate: $('newRate').value
+    });
+    $('newName').value = $('newPass').value = $('newRate').value = '';
+    loadPeople();
+  } catch (e) { $('userErr').textContent = e.message; }
+};
+
+async function loadShifts() {
+  const shifts = await api('/api/admin/shifts');
+  $('shiftList').innerHTML = '<tr><th>Employee</th><th>Date</th><th>Start</th><th>End</th></tr>' +
+    shifts.map(s => `<tr><td>${esc(s.name)}</td><td>${esc(s.shift_date)}</td><td>${esc(s.start_time)}</td><td>${esc(s.end_time)}</td></tr>`).join('');
+}
+$('addShift').onclick = async () => {
+  await api('/api/admin/shifts', 'POST', {
+    user_id: $('shiftUser').value, shift_date: $('shiftDate').value,
+    start_time: $('shiftStart').value, end_time: $('shiftEnd').value
+  });
+  loadShifts();
+};
+
+async function loadSheet() {
+  const rows = await api('/api/admin/timesheet');
+  $('sheet').innerHTML = '<tr><th>Employee</th><th>In</th><th>Out</th><th>Hours</th><th>Rate</th><th>Pay</th></tr>' +
+    rows.map(r => `<tr><td>${esc(r.name)}</td><td>${fmtTime(r.clock_in)}</td><td>${fmtTime(r.clock_out)}</td>
+      <td>${r.hours}</td><td>${r.hourly_rate}</td><td>${r.pay}</td></tr>`).join('');
+}
+$('exportCsv').onclick = () => { window.location = '/api/admin/export.csv'; };
+
+start();
+</script>
+</body>
+</html>
