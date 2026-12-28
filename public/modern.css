@@ -173,3 +173,40 @@ body.is-working #breakLen { display: inline-block; }
 body.is-working #employee .status + .status { display: block; }
 #statusLine { visibility: hidden; }
 body.is-loaded #statusLine { visibility: visible; }
+
+/* ===== Friendly clock card ===== */
+.hello { text-align: center; margin-bottom: 6px; }
+.hello h3 { font-size: clamp(1.5rem, 6vw, 2rem); font-weight: 700; letter-spacing: -.035em; margin: 0; }
+.hello p { margin: 4px 0 0; color: var(--muted); font-size: .95rem; }
+
+.state { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 14px 0 0; font-weight: 600; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: #98a2b3; flex: none; }
+.state.working .dot { background: #1fb36a; animation: pulse 2s ease-out infinite; }
+.state.onbreak .dot { background: #f0a020; animation: pulse 2s ease-out infinite; }
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 rgba(31,179,106,.55); }
+  70% { box-shadow: 0 0 0 12px rgba(31,179,106,0); }
+  100% { box-shadow: 0 0 0 0 rgba(31,179,106,0); }
+}
+.state.onbreak .dot { animation-name: pulseAmber; }
+@keyframes pulseAmber {
+  0% { box-shadow: 0 0 0 0 rgba(240,160,32,.6); }
+  70% { box-shadow: 0 0 0 12px rgba(240,160,32,0); }
+  100% { box-shadow: 0 0 0 0 rgba(240,160,32,0); }
+}
+
+/* The button breathes while clocked out */
+button.big:not(.out) { animation: breathe 3.2s ease-in-out infinite; }
+@keyframes breathe {
+  0%, 100% { transform: scale(1); box-shadow: 0 18px 50px rgba(76,141,255,.30); }
+  50% { transform: scale(1.04); box-shadow: 0 24px 64px rgba(76,141,255,.50); }
+}
+
+.thanks { text-align: center; font-weight: 600; margin: 10px 0 0; min-height: 1.4em; animation: rise .5s ease both; }
+
+/* Hide the old plain status line, the new one replaces it */
+#statusLine { display: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dot, button.big { animation: none !important; }
+}
