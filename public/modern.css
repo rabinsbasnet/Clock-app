@@ -57,3 +57,112 @@ button.big { display: block; width: 190px; height: 190px; margin: 10px auto 18px
   * { animation: none !important; transition: none !important; }
   html { scroll-behavior: auto; }
 }
+/* ===== Glass look ===== */
+:root {
+  --glass: rgba(255,255,255,.72);
+  --glassLine: rgba(255,255,255,.65);
+  --glow1: rgba(76,141,255,.22);
+  --glow2: rgba(15,42,74,.14);
+  --radius: 28px;
+}
+[data-theme="dark"] {
+  --glass: rgba(22,27,38,.62);
+  --glassLine: rgba(255,255,255,.08);
+  --glow1: rgba(76,141,255,.20);
+  --glow2: rgba(60,90,200,.14);
+}
+
+/* Soft glow behind everything */
+body {
+  background:
+    radial-gradient(900px 500px at 15% -10%, var(--glow1), transparent 60%),
+    radial-gradient(800px 500px at 100% 10%, var(--glow2), transparent 55%),
+    var(--bg);
+  background-attachment: fixed;
+  min-height: 100vh;
+}
+
+/* Frosted glass cards */
+.card {
+  background: var(--glass);
+  border: 1px solid var(--glassLine);
+  border-radius: var(--radius);
+  padding: 28px;
+  box-shadow: 0 1px 0 rgba(255,255,255,.5) inset, 0 20px 50px rgba(15,42,74,.08);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+}
+[data-theme="dark"] .card {
+  box-shadow: 0 1px 0 rgba(255,255,255,.06) inset, 0 20px 50px rgba(0,0,0,.45);
+}
+
+/* Headings with more presence */
+h2 { font-size: clamp(2rem, 7vw, 2.8rem); font-weight: 700; letter-spacing: -.04em; }
+h3 { font-weight: 650; }
+p.hint { font-size: .9rem; line-height: 1.5; max-width: 62ch; }
+
+/* Form rows: everything lines up at the same height */
+.row { gap: 10px; align-items: stretch; }
+.row > input, .row > select { flex: 1 1 140px; min-width: 0; height: 48px; padding: 0 16px; }
+.row > button { flex: 0 0 auto; height: 48px; padding: 0 24px; align-self: stretch; }
+.row > button.small { height: 40px; padding: 0 16px; align-self: center; }
+label.chk { align-self: center; }
+
+/* Inputs on glass */
+input, select {
+  background: rgba(120,120,128,.12);
+  border: 1px solid transparent;
+  border-radius: 16px;
+}
+[data-theme="dark"] input, [data-theme="dark"] select { background: rgba(255,255,255,.07); }
+textarea { border-radius: 16px; }
+
+/* Buttons */
+button { font-weight: 600; letter-spacing: -.01em; }
+button.small { padding: 8px 16px; font-size: .85rem; }
+button:hover { filter: brightness(1.08); }
+
+/* Tabs float like a glass pill */
+.tabs {
+  background: var(--glass);
+  border: 1px solid var(--glassLine);
+  padding: 6px;
+  margin-bottom: 20px;
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+}
+.tabs button { padding: 10px 20px; }
+
+/* Tables: roomy rows, no harsh lines */
+table { border-collapse: separate; border-spacing: 0 6px; }
+th { color: var(--muted); font-weight: 600; padding: 4px 14px; border: 0; }
+td { padding: 14px; border: 0; background: rgba(120,120,128,.08); }
+td:first-child { border-radius: 16px 0 0 16px; }
+td:last-child { border-radius: 0 16px 16px 0; }
+td input, td select { height: 40px; background: var(--card); }
+
+/* Header and clock */
+header { padding: 14px 22px; }
+header strong { font-size: 1.2rem; font-weight: 700; letter-spacing: -.03em; }
+.timer { font-weight: 700; background: linear-gradient(180deg, var(--text), var(--muted)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+button.big { box-shadow: 0 18px 50px rgba(76,141,255,.35); }
+button.out { box-shadow: 0 18px 50px rgba(192,53,43,.35); }
+.status { font-size: 1rem; }
+
+/* Login */
+.login { max-width: 440px; padding: 44px 32px; }
+.login input { width: 100%; margin-bottom: 4px; }
+
+/* Phones */
+@media (max-width: 600px) {
+  main { padding: 18px 12px 60px; }
+  .card { padding: 20px; border-radius: 24px; }
+  .row > input, .row > select { flex: 1 1 100%; }
+  .row > button:not(.small) { flex: 1 1 100%; }
+  header { padding: 12px 14px; }
+}
+
+/* Fallback where blur is not supported */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .card, .tabs { background: var(--card); }
+}
