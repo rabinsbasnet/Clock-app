@@ -89,6 +89,7 @@ const needAdmin = (req, res, next) =>
 
 require('./extra-server')({ app, all, one, run, wrap, needLogin, needAdmin });
 require('./break-edit-server')({ app, all, one, run, wrap, needLogin, needAdmin });
+require('./big-update-server')({ app, all, one, run, wrap, needLogin, needAdmin });
 
 // ---- Auth ----
 app.post('/api/login', wrap(async (req, res) => {
