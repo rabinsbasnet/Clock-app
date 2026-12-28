@@ -1,0 +1,59 @@
+:root {
+  --bg: #f5f5f7; --card: #fff; --text: #1d1d1f; --muted: #6e6e73;
+  --line: #e8e8ed; --brand: #0f2a4a; --brandText: #fff; --input: #f5f5f7;
+  --bar: rgba(245,245,247,.75); --shadow: 0 8px 30px rgba(0,0,0,.06);
+}
+[data-theme="dark"] {
+  --bg: #000; --card: #161b26; --text: #f5f5f7; --muted: #a1a1a6;
+  --line: #2a3142; --brand: #4c8dff; --brandText: #04122b; --input: #0d111a;
+  --bar: rgba(0,0,0,.7); --shadow: none;
+}
+html { scroll-behavior: smooth; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif;
+  line-height: 1.45; letter-spacing: -.01em; -webkit-font-smoothing: antialiased;
+}
+
+/* Frosted header that stays on top */
+header, [data-theme="dark"] header {
+  position: sticky; top: 0; z-index: 20; background: var(--bar); color: var(--text);
+  border-bottom: 1px solid var(--line);
+  -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+}
+button.ghost { border: 0; background: var(--line); color: var(--text); font-size: .85rem; }
+.badge { background: var(--line); }
+
+main { padding: 28px 16px 60px; }
+h2 { font-size: 2.1rem; letter-spacing: -.035em; line-height: 1.1; }
+h3 { font-size: 1.35rem; letter-spacing: -.025em; }
+.card { border-radius: 24px; padding: 24px; margin-bottom: 20px; }
+.login { text-align: center; margin-top: 10vh; padding: 36px 24px; }
+
+input, select { border-radius: 14px; border: 1px solid transparent; transition: border-color .2s, box-shadow .2s; }
+input:focus, select:focus { outline: 0; border-color: var(--brand); box-shadow: 0 0 0 4px rgba(76,141,255,.22); }
+button { border-radius: 999px; padding-left: 18px; padding-right: 18px; transition: transform .15s, filter .2s; }
+button:active { transform: scale(.96); }
+button:focus-visible { outline: 3px solid #4c8dff; outline-offset: 2px; }
+
+/* Segmented tabs that swipe sideways on phones */
+.tabs { flex-wrap: nowrap; overflow-x: auto; gap: 4px; padding: 5px; background: var(--line); border-radius: 999px; scrollbar-width: none; }
+.tabs button { flex: 1 0 auto; background: transparent; }
+.tabs button.on { background: var(--card); color: var(--text); box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+
+th { text-transform: none; letter-spacing: 0; font-size: .82rem; }
+th, td { padding: 13px 10px; }
+.pill { padding: 4px 12px; }
+
+/* Big clock and round clock button */
+.timer { font-size: clamp(3rem, 16vw, 5rem); font-weight: 600; letter-spacing: -.04em; }
+button.big { display: block; width: 190px; height: 190px; margin: 10px auto 18px; border-radius: 50%; font-size: 1.35rem; box-shadow: 0 14px 40px rgba(15,42,74,.28); }
+
+/* Gentle flow when screens and tabs appear */
+@keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+.card { animation: rise .5s cubic-bezier(.2,.7,.2,1) both; }
+#employee .card:nth-child(2) { animation-delay: .08s; }
+#employee .card:nth-child(3) { animation-delay: .16s; }
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+  html { scroll-behavior: auto; }
+}
