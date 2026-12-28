@@ -87,6 +87,8 @@ const needLogin = (req, res, next) =>
 const needAdmin = (req, res, next) =>
   req.session.role === 'admin' ? next() : res.status(403).json({ error: 'Admins only' });
 
+require('./extra-server')({ app, all, one, run, wrap, needLogin, needAdmin });
+
 // ---- Auth ----
 app.post('/api/login', wrap(async (req, res) => {
   const { name, password } = req.body;
