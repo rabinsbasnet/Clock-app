@@ -166,3 +166,10 @@ button.out { box-shadow: 0 18px 50px rgba(192,53,43,.35); }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .card, .tabs { background: var(--card); }
 }
+/* Hide break controls until we know the employee is clocked in */
+#breakRow, #breakLen, #employee .status + .status { display: none; }
+body.is-working #breakRow { display: flex; }
+body.is-working #breakLen { display: inline-block; }
+body.is-working #employee .status + .status { display: block; }
+#statusLine { visibility: hidden; }
+body.is-loaded #statusLine { visibility: visible; }
