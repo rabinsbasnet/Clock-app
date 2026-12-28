@@ -329,3 +329,49 @@ p.hint, .status, .state, .hello p { color: var(--muted); }
 input, select { color: var(--text); }
 ::placeholder { color: var(--muted); opacity: .8; }
 input:focus, select:focus { box-shadow: 0 0 0 4px rgba(124,92,214,.25); border-color: var(--brand); }
+
+/* ===== Compact home and tab fix ===== */
+
+/* Admin tabs: one line each, scroll sideways if needed */
+.tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button { white-space: nowrap; flex: 0 0 auto; }
+
+/* Compact clock card */
+#employee .card:first-child {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "hello hello"
+    "state button"
+    "timer button"
+    "breaks breaks"
+    "thanks thanks"
+    "err err";
+  align-items: center;
+  column-gap: 16px;
+  padding: 20px 22px;
+}
+#employee .card:first-child .hello { grid-area: hello; text-align: left; margin-bottom: 8px; }
+#employee .card:first-child .state { grid-area: state; justify-content: flex-start; margin: 0; }
+#employee .card:first-child .timer { grid-area: timer; text-align: left; font-size: clamp(2.2rem, 11vw, 3.2rem); margin: 4px 0 0; }
+#employee .card:first-child button.big { grid-area: button; width: 120px; height: 120px; margin: 0; font-size: 1.05rem; }
+#employee .card:first-child #breakRow { grid-area: breaks; margin-top: 12px; }
+#employee .card:first-child .thanks { grid-area: thanks; text-align: left; }
+#employee .card:first-child #clockErr { grid-area: err; }
+
+/* Stat tiles */
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
+.tile { border-radius: 22px; padding: 14px 16px; border: 1px solid var(--glassLine); color: var(--text); animation: rise .5s ease both; }
+.tile small { display: block; color: var(--muted); font-size: .78rem; font-weight: 600; margin-bottom: 4px; }
+.tile strong { font-size: 1.25rem; letter-spacing: -.02em; line-height: 1.15; }
+.tile:nth-child(1) { background: var(--tint-shifts); }
+.tile:nth-child(2) { background: var(--tint-sheet); }
+.tile:nth-child(3) { background: var(--tint-people); }
+
+@media (max-width: 600px) {
+  .tiles { gap: 8px; }
+  .tile { padding: 12px; border-radius: 18px; }
+  .tile strong { font-size: 1.02rem; }
+  #employee .card:first-child button.big { width: 104px; height: 104px; }
+}
