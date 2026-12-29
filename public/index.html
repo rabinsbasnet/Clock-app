@@ -460,6 +460,24 @@ $('exportCsv').onclick = () => { window.location = '/api/admin/export.csv'; };
 
 start();
 </script>
+  <style>
+  body:has(#admin:not(.hidden)) .dock { display: none !important; }
+</style>
+<script>
+(() => {
+  const realAlert = window.alert.bind(window);
+  const login = document.getElementById('login');
+  window.alert = msg => {
+    if (msg !== 'Login required') return realAlert(msg);
+    if (login.classList.contains('hidden')) location.reload(); // session expired
+  };
+  let tapped = false;
+  document.getElementById('loginBtn').addEventListener('click', () => tapped = true);
+  new MutationObserver(() => {
+    if (tapped && login.classList.contains('hidden')) location.reload();
+  }).observe(login, { attributes: true });
+})();
+</script>
   <script src="extra-page.js"></script>
   <script src="break-edit-page.js"></script>
   <script src="flash-fix.js"></script>
