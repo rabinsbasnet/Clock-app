@@ -548,3 +548,7 @@ button.big::after {
 @media (max-width: 760px) { .dock.show { display: flex; } main { padding-bottom: 110px; } }
 
 @media (prefers-reduced-motion: reduce) { body::before { animation: none; } }
+/* Readable text in dark mode */
+[data-theme="dark"] .card :is(h2, h3, td, strong, label, input, select, textarea) {
+  color: #f3ecff !important;
+}
