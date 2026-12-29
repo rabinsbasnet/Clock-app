@@ -1,0 +1,14 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@200;400;500;600;700;800&display=swap');
+
+body, input, select, textarea, button {
+  font-family: Inter, -apple-system, sans-serif;
+}
+h2, h3 { letter-spacing: -.045em; }
+:focus-visible { outline: 2px solid #42d9ed; outline-offset: 3px; }
+
+/* Dark mode only */
+[data-theme="dark"] { --solid: #121a33; }
+[data-theme="dark"] body {
+  background: radial-gradient(ellipse at 15% 0%, rgba(137,87,245,.18), transparent 40%), #080b19;
+}
+[data-theme="dark"] .card:hover { border-color: rgba(137,87,245,.45); }
