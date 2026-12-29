@@ -445,3 +445,106 @@ button.ghost2 { background: rgba(124,92,214,.14); color: var(--text); }
   .emp-bento { grid-template-columns: repeat(3, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .confetti { display: none; } .bar i { transition: none; } }
+
+/* ===== Aurora ===== */
+:root {
+  --aur1: rgba(255,140,170,.55);
+  --aur2: rgba(150,110,255,.50);
+  --aur3: rgba(255,190,150,.45);
+  --solid: #ffffff;
+  --solidText: #2a1d3d;
+  --solidMuted: #6d5f82;
+  --solidLine: rgba(60,40,100,.12);
+}
+[data-theme="dark"] {
+  --solid: #161c38;
+  --solidText: #f4efff;
+  --solidMuted: #b3a8d0;
+  --solidLine: rgba(255,255,255,.10);
+}
+body[data-mood="working"] { --aur1: rgba(60,210,170,.50); --aur2: rgba(70,150,255,.45); --aur3: rgba(120,230,150,.40); }
+body[data-mood="break"] { --aur1: rgba(255,185,80,.55); --aur2: rgba(255,130,90,.45); --aur3: rgba(255,225,120,.40); }
+
+/* The living background */
+body::before {
+  content: ''; position: fixed; inset: -20%; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(40% 40% at 20% 25%, var(--aur1), transparent 70%),
+    radial-gradient(45% 45% at 80% 20%, var(--aur2), transparent 70%),
+    radial-gradient(50% 50% at 55% 85%, var(--aur3), transparent 70%);
+  filter: blur(40px);
+  animation: drift 26s ease-in-out infinite alternate;
+  transition: opacity .8s;
+}
+@keyframes drift {
+  0% { transform: translate(0,0) scale(1) rotate(0deg); }
+  50% { transform: translate(4%,-3%) scale(1.12) rotate(6deg); }
+  100% { transform: translate(-4%,3%) scale(1.05) rotate(-5deg); }
+}
+body { background: #f6f0ff; }
+[data-theme="dark"] body { background: #0a0f24; }
+
+/* Solid, readable cards. Glass is not used behind text. */
+.card, .b, .tile {
+  background: var(--solid) !important;
+  color: var(--solidText) !important;
+  border: 1px solid var(--solidLine);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  box-shadow: 0 10px 34px rgba(30,15,70,.10);
+}
+.card :is(h2, h3, td, th, strong, label, p, small, span, input, select, textarea, .hint),
+.b :is(h3, p, small, span, strong), .tile :is(small, strong) { color: var(--solidText); }
+.card :is(p.hint, th, small, .hint), .b small, .b p, .tile small { color: var(--solidMuted); }
+td { background: rgba(120,100,180,.08); }
+[data-theme="dark"] td { background: rgba(255,255,255,.05); }
+input, select, textarea { background: rgba(120,100,180,.10); color: var(--solidText); }
+.pill, .pill.admin, .pill.good, .pill.warn { color: #2a1d3d; }
+
+/* Accent colours that still pop on solid cards */
+.b-sky { box-shadow: inset 6px 0 0 #6fb3ff, 0 10px 34px rgba(30,15,70,.10); }
+.b-mint { box-shadow: inset 6px 0 0 #4fd1a5, 0 10px 34px rgba(30,15,70,.10); }
+.b-butter { box-shadow: inset 6px 0 0 #ffcf4d, 0 10px 34px rgba(30,15,70,.10); }
+.b-rose { box-shadow: inset 6px 0 0 #ff8fb4, 0 10px 34px rgba(30,15,70,.10); }
+.b-lav { box-shadow: inset 6px 0 0 #a98cff, 0 10px 34px rgba(30,15,70,.10); }
+.b-amber { box-shadow: inset 6px 0 0 #ff9d3d, 0 10px 34px rgba(30,15,70,.10); }
+
+/* Header stays glass, because it holds no reading text */
+header { background: rgba(255,255,255,.35); }
+[data-theme="dark"] header { background: rgba(10,15,36,.45); }
+
+/* Expressive timer */
+.timer {
+  font-size: clamp(3.4rem, 18vw, 6rem) !important;
+  font-weight: 200 !important;
+  letter-spacing: -.05em !important;
+  font-variant-numeric: tabular-nums;
+  transition: font-weight .6s;
+  color: var(--solidText) !important;
+}
+body[data-mood="working"] .timer { font-weight: 600 !important; }
+
+/* Hold-to-clock button with a progress ring */
+button.big { position: relative; overflow: visible; touch-action: none; user-select: none; -webkit-user-select: none; }
+button.big::after {
+  content: ''; position: absolute; inset: -8px; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(#fff calc(var(--hold, 0) * 1%), transparent 0);
+  -webkit-mask: radial-gradient(circle, transparent 62%, #000 64%);
+  mask: radial-gradient(circle, transparent 62%, #000 64%);
+  filter: drop-shadow(0 0 6px rgba(255,255,255,.8));
+}
+.holdHint { text-align: center; font-size: .82rem; color: var(--solidMuted); margin-top: 6px; }
+
+/* Floating dock (phones) */
+.dock {
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 40;
+  display: none; gap: 6px; padding: 8px;
+  border-radius: 999px; background: rgba(255,255,255,.55); border: 1px solid rgba(255,255,255,.7);
+  -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%);
+  box-shadow: 0 14px 40px rgba(30,15,70,.25);
+}
+[data-theme="dark"] .dock { background: rgba(22,28,56,.6); border-color: rgba(255,255,255,.14); }
+.dock button { background: transparent; color: var(--text); padding: 10px 16px; font-size: .85rem; }
+.dock button.on { background: linear-gradient(135deg, #a98cff, #6fb3ff); color: #fff; box-shadow: 0 4px 16px rgba(120,100,255,.45); }
+@media (max-width: 760px) { .dock.show { display: flex; } main { padding-bottom: 110px; } }
+
+@media (prefers-reduced-motion: reduce) { body::before { animation: none; } }
