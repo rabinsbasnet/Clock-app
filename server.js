@@ -12,7 +12,7 @@ const db = createClient({
 const all = async (sql, args = []) => (await db.execute({ sql, args })).rows.map(r => ({ ...r }));
 const one = async (sql, args = []) => (await all(sql, args))[0];
 const run = async (sql, args = []) => db.execute({ sql, args });
-const wrap = fn => (req, res) => fn(req, res).catch(e => { console.error(e); res.status(500).json({ error: 'Server error' }); });
+const wrap = fn => (req, res, next) => fn(req, res, next).catch(e => { console.error(e); res.status(500).json({ error: 'Server error' }); });
 
 async function setup() {
   await db.batch([
