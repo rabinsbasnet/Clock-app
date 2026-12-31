@@ -81,7 +81,7 @@ app.use(session({
   sameSite: 'lax'
 }));
 app.use(express.static('public'));
-
+  if (req.body.as && req.body.as !== u.role) return res.status(403).json({ error: 'Please use the ' + (u.role === 'admin' ? 'Admin' : 'Employee') + ' tab' });
 const needLogin = (req, res, next) =>
   req.session.uid ? next() : res.status(401).json({ error: 'Login required' });
 const needAdmin = (req, res, next) =>
