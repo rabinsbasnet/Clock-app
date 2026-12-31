@@ -5,56 +5,47 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Clock In</title>
 <style>
-  :root {
-    --bg: #f3f5f9; --card: #ffffff; --text: #0f1d33; --muted: #5b6b85;
-    --line: #e4e8f0; --brand: #0f2a4a; --brand2: #1d4ed8; --brandText: #ffffff;
-    --danger: #c0352b; --ok: #1b7a3a; --input: #ffffff; --shadow: 0 2px 12px rgba(15,42,74,.08);
-  }
-  [data-theme="dark"] {
-    --bg: #0b1220; --card: #14203a; --text: #e8eefb; --muted: #93a4c4;
-    --line: #24324f; --brand: #3b82f6; --brand2: #60a5fa; --brandText: #08142b;
-    --danger: #f2766b; --ok: #4cc27a; --input: #0f1a30; --shadow: 0 2px 12px rgba(0,0,0,.4);
-  }
   * { box-sizing: border-box; }
-  body { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; margin: 0; background: var(--bg); color: var(--text); }
-  header { background: linear-gradient(135deg, #0f2a4a, #1b3f73); color: #fff; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-  [data-theme="dark"] header { background: linear-gradient(135deg, #0a1730, #12264a); }
-  header strong { font-size: 1.15rem; letter-spacing: .3px; }
-  .badge { background: rgba(255,255,255,.18); padding: 3px 10px; border-radius: 999px; font-size: .8rem; margin-left: 8px; }
+  body { font-family: system-ui, sans-serif; margin: 0; }
+  header { padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  header strong { font-size: 1.15rem; }
+  .badge { padding: 3px 10px; border-radius: 999px; font-size: .8rem; margin-left: 8px; }
   main { max-width: 980px; margin: 0 auto; padding: 18px; }
-  .card { background: var(--card); border-radius: 16px; padding: 20px; margin-bottom: 16px; box-shadow: var(--shadow); overflow-x: auto; }
+  .card { padding: 20px; margin-bottom: 16px; overflow-x: auto; }
   h2, h3 { margin: 0 0 12px; }
-  p.hint { color: var(--muted); font-size: .88rem; margin: 0 0 12px; }
-  input, select, button { font: inherit; padding: 11px 13px; border-radius: 10px; border: 1px solid var(--line); background: var(--input); color: var(--text); }
-  button { background: var(--brand); color: var(--brandText); border: 0; cursor: pointer; font-weight: 600; }
-  button:hover { filter: brightness(1.1); }
-  button.big { width: 100%; padding: 24px; font-size: 1.4rem; border-radius: 16px; }
-  button.out { background: var(--danger); color: #fff; }
-  button.brk { background: #b7791f; color: #fff; }
-  button.brkEnd { background: var(--ok); color: #fff; }
-  button.ghost { background: transparent; border: 1px solid rgba(255,255,255,.55); color: #fff; padding: 8px 12px; }
-  button.small { padding: 7px 11px; font-size: .85rem; }
-  button.danger { background: var(--danger); color: #fff; }
+  p.hint { font-size: .88rem; margin: 0 0 12px; }
+  input, select, button { font: inherit; padding: 11px 13px; }
+  button { cursor: pointer; }
+  button.big { width: 100%; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
-  .tabs button { background: var(--line); color: var(--text); }
-  .tabs button.on { background: var(--brand); color: var(--brandText); }
   table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-  th { color: var(--muted); font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .4px; }
-  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .78rem; font-weight: 600; background: var(--line); }
-  .pill.admin { background: var(--brand); color: var(--brandText); }
-  .timer { font-size: 2.6rem; text-align: center; margin: 14px 0; font-variant-numeric: tabular-nums; font-weight: 700; }
-  .status { text-align: center; color: var(--muted); margin-bottom: 10px; min-height: 1.3em; }
-  .err { color: var(--danger); min-height: 1.2em; }
-  .ok { color: var(--ok); min-height: 1.2em; }
+  th, td { text-align: left; white-space: nowrap; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .78rem; font-weight: 600; }
+  .timer { font-size: 2.6rem; text-align: center; font-variant-numeric: tabular-nums; }
+  .status { text-align: center; min-height: 1.3em; }
+  .err { color: #e5566b; min-height: 1.2em; }
+  .ok { color: #22a06b; min-height: 1.2em; }
   .hidden { display: none; }
-  label.chk { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .9rem; }
+  label.chk { display: flex; align-items: center; gap: 8px; font-size: .9rem; }
   label.chk input { width: 18px; height: 18px; padding: 0; }
-  .login { max-width: 420px; margin: 40px auto; }
+  .login { margin-top: 24px; }
 </style>
-  <link rel="stylesheet" href="cozy.css">
+<link rel="stylesheet" href="cozy.css">
+<style>
+  * { -webkit-tap-highlight-color: transparent; }
+  button:focus:not(:focus-visible) { outline: none; }
+  body.booting #login, body:not(.is-employee) #cozy { display: none; }
+  .roles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 16px; }
+  .roles button { background: var(--line); color: var(--text); }
+  .roles button.on { background: var(--brand); color: #fff; }
+  #login .row, #pwBox .row, #tab-people .row { display: grid; grid-template-columns: 1fr auto; gap: 14px; margin-bottom: 14px; }
+  #login .row > *, #pwBox .row > *, #tab-people .row > * { grid-column: 1 / -1; width: 100%; min-width: 0; min-height: 50px; }
+  :is(#password, #pwCurrent, #pwNew, #newPass) { grid-column: 1 !important; }
+  :is(#password, #pwCurrent, #pwNew, #newPass) + button { grid-column: 2 !important; width: auto !important; }
+  button.big.busy { opacity: .55; pointer-events: none; }
+</style>
 </head>
-<body>
+<body class="booting">
 <header>
   <span><strong>Clock In</strong><span id="who" class="badge hidden"></span></span>
   <span>
@@ -65,10 +56,13 @@
 </header>
 <main>
 
-<!-- LOGIN -->
 <section id="login" class="card login">
   <h2>Welcome back</h2>
   <p class="hint">Log in to clock in, or to manage your team.</p>
+  <div class="roles">
+    <button type="button" class="on" data-role="employee">Employee</button>
+    <button type="button" data-role="admin">Admin</button>
+  </div>
   <div class="row">
     <input id="name" placeholder="Name" autocomplete="username" style="flex:1">
     <input id="password" type="password" placeholder="Password" autocomplete="current-password" style="flex:1">
@@ -77,7 +71,6 @@
   <div class="err" id="loginErr"></div>
 </section>
 
-<!-- CHANGE PASSWORD -->
 <section id="pwBox" class="card hidden">
   <h3>Change password</h3>
   <div class="row">
@@ -89,7 +82,6 @@
   <div class="ok" id="pwOk"></div>
 </section>
 
-<!-- EMPLOYEE -->
 <section id="employee" class="hidden">
   <div class="card">
     <div class="status" id="statusLine"></div>
@@ -101,17 +93,10 @@
     </div>
     <div class="err" id="clockErr"></div>
   </div>
-  <div class="card">
-    <h3>My shifts</h3>
-    <table id="myShifts"></table>
-  </div>
-  <div class="card">
-    <h3>My recent hours</h3>
-    <table id="myRecords"></table>
-  </div>
+  <div class="card"><h3>My shifts</h3><table id="myShifts"></table></div>
+  <div class="card"><h3>My recent hours</h3><table id="myRecords"></table></div>
 </section>
 
-<!-- ADMIN -->
 <section id="admin" class="hidden">
   <div class="row tabs" id="adminTabs">
     <button data-tab="people" class="on">Employees</button>
@@ -194,9 +179,9 @@
     <table id="sheet"></table>
   </div>
 </section>
-
 </main>
-  <script>
+
+<script>
 const $ = id => document.getElementById(id);
 const show = (id, on) => $(id).classList.toggle('hidden', !on);
 const cap = s => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1);
@@ -206,7 +191,6 @@ const money = n => '$' + Number(n || 0).toFixed(2);
 let timerHandle = null;
 let rulesCache = [];
 
-// ---------- Theme ----------
 function applyTheme(t) {
   document.documentElement.setAttribute('data-theme', t);
   $('themeBtn').textContent = t === 'dark' ? 'Light mode' : 'Dark mode';
@@ -229,18 +213,23 @@ async function api(path, method = 'GET', body) {
   return data;
 }
 
-// ---------- Login ----------
+let loginRole = 'employee';
+document.querySelectorAll('.roles button').forEach(b => b.onclick = () => {
+  loginRole = b.dataset.role;
+  document.querySelectorAll('.roles button').forEach(x => x.classList.toggle('on', x === b));
+  $('loginErr').textContent = '';
+});
+
 $('loginBtn').onclick = async () => {
   $('loginErr').textContent = '';
   try {
-    await api('/api/login', 'POST', { name: $('name').value.trim(), password: $('password').value });
-    start();
+    await api('/api/login', 'POST', { name: $('name').value.trim(), password: $('password').value, as: loginRole });
+    location.reload();
   } catch (e) { $('loginErr').textContent = e.message; }
 };
 $('password').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
 $('logout').onclick = async () => { await api('/api/logout', 'POST'); location.reload(); };
 
-// ---------- Change password ----------
 $('pwBtn').onclick = () => $('pwBox').classList.toggle('hidden');
 $('pwSave').onclick = async () => {
   $('pwErr').textContent = ''; $('pwOk').textContent = '';
@@ -260,9 +249,9 @@ async function start() {
     if (me.role === 'admin') { show('admin', true); loadPeople(); }
     else { show('employee', true); loadEmployee(); }
   } catch (e) { /* not logged in */ }
+  finally { document.body.classList.remove('booting'); }
 }
 
-// ---------- Employee ----------
 async function loadEmployee() {
   const { open, openBreak, recent, shifts } = await api('/api/clock/status');
   const btn = $('clockBtn');
@@ -279,13 +268,9 @@ async function loadEmployee() {
       $('timer').textContent = [s / 3600, s / 60 % 60, s % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':');
     };
     tick(); timerHandle = setInterval(tick, 1000);
-    if (openBreak) {
-      bBtn.textContent = 'End break'; bBtn.className = 'brkEnd';
-      $('breakPaid').disabled = true;
-    } else {
-      bBtn.textContent = 'Start break'; bBtn.className = 'brk';
-      $('breakPaid').disabled = false;
-    }
+    bBtn.textContent = openBreak ? 'End break' : 'Start break';
+    bBtn.className = openBreak ? 'brkEnd' : 'brk';
+    $('breakPaid').disabled = !!openBreak;
   } else {
     btn.textContent = 'Clock in'; btn.className = 'big';
     $('timer').textContent = '00:00:00';
@@ -310,7 +295,6 @@ async function loadEmployee() {
     recent.map(r => `<tr><td>${fmtTime(r.clock_in)}</td><td>${fmtTime(r.clock_out)}</td><td>${r.break_hours}</td><td>${r.clock_out ? r.hours : ''}</td></tr>`).join('');
 }
 
-// ---------- Admin tabs ----------
 const TABS = ['people', 'shifts', 'rates', 'holidays', 'cycles', 'sheet'];
 $('adminTabs').onclick = e => {
   const tab = e.target.dataset.tab; if (!tab) return;
@@ -319,7 +303,6 @@ $('adminTabs').onclick = e => {
   ({ people: loadPeople, shifts: loadShifts, rates: loadRules, holidays: loadHolidays, cycles: loadCycle, sheet: loadSheet })[tab]();
 };
 
-// ---------- Admin: employees ----------
 async function loadPeople() {
   const users = await api('/api/admin/users');
   $('people').innerHTML = '<tr><th>Name</th><th>Role</th><th>Hourly rate ($)</th><th>Casual loading (%)</th><th></th></tr>' +
@@ -347,7 +330,6 @@ $('addUser').onclick = async () => {
   } catch (e) { $('userErr').textContent = e.message; }
 };
 
-// ---------- Admin: shifts ----------
 async function loadShifts() {
   const shifts = await api('/api/admin/shifts');
   $('shiftList').innerHTML = '<tr><th>Employee</th><th>Date</th><th>Start</th><th>End</th></tr>' +
@@ -361,7 +343,6 @@ $('addShift').onclick = async () => {
   loadShifts();
 };
 
-// ---------- Admin: rate rules ----------
 async function loadRules() {
   rulesCache = await api('/api/admin/rules');
   $('rules').innerHTML = '<tr><th>Rate</th><th>Multiplier</th><th></th></tr>' +
@@ -381,7 +362,6 @@ $('addRule').onclick = async () => {
   } catch (e) { $('ruleErr').textContent = e.message; }
 };
 
-// ---------- Admin: holidays ----------
 async function loadHolidays() {
   const list = await api('/api/admin/holidays');
   $('holList').innerHTML = '<tr><th>Date</th><th>Name</th><th></th></tr>' +
@@ -398,7 +378,6 @@ $('addHol').onclick = async () => {
   } catch (e) { $('holErr').textContent = e.message; }
 };
 
-// ---------- Admin: pay cycles ----------
 const todayLocal = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
 function shiftDate(dateStr, days) {
   const d = new Date(dateStr + 'T00:00:00'); d.setDate(d.getDate() + days);
@@ -419,7 +398,6 @@ $('cyclePrev').onclick = () => { $('cycleDate').value = shiftDate($('cycleDate')
 $('cycleNext').onclick = () => { $('cycleDate').value = shiftDate($('cycleDate').value || todayLocal(), 7); loadCycle(); };
 $('cycleExport').onclick = () => { window.location = '/api/admin/cycle.csv?date=' + ($('cycleDate').value || todayLocal()); };
 
-// ---------- Admin: timesheet ----------
 const toLocalInput = iso => {
   if (!iso) return '';
   const d = new Date(new Date(iso).toLocaleString('en-US', { timeZone: 'Australia/Sydney' }));
@@ -460,31 +438,36 @@ $('exportCsv').onclick = () => { window.location = '/api/admin/export.csv'; };
 
 start();
 </script>
-  <style>
-  body:has(#admin:not(.hidden)) .dock { display: none !important; }
-</style>
+
 <script>
 (() => {
   const realAlert = window.alert.bind(window);
-  const login = document.getElementById('login');
   window.alert = msg => {
+    if (msg === 'Admins only') return;
     if (msg !== 'Login required') return realAlert(msg);
-    if (login.classList.contains('hidden')) location.reload(); // session expired
+    if ($('login').classList.contains('hidden')) location.reload();
   };
-  let tapped = false;
-  document.getElementById('loginBtn').addEventListener('click', () => tapped = true);
-  new MutationObserver(() => {
-    if (tapped && login.classList.contains('hidden')) location.reload();
-  }).observe(login, { attributes: true });
 })();
 </script>
-  <script src="extra-page.js"></script>
-  <script src="break-edit-page.js"></script>
-  <script src="flash-fix.js"></script>
-  <script src="friendly.js"></script>
-  <script src="tiles.js"></script>
-  <script src="big-update.js"></script>
-  <script src="aurora.js"></script>
-  <script src="cozy.js"></script>
+<script src="extra-page.js"></script>
+<script src="break-edit-page.js"></script>
+<script src="flash-fix.js"></script>
+<script src="friendly.js"></script>
+<script src="tiles.js"></script>
+<script src="big-update.js"></script>
+<script src="requests-fix.js"></script>
+<script src="cozy.js"></script>
+<script>
+(() => {
+  const emp = $('employee');
+  const sync = () => document.body.classList.toggle('is-employee', !emp.classList.contains('hidden'));
+  new MutationObserver(sync).observe(emp, { attributes: true });
+  sync();
+  $('clockBtn').addEventListener('click', () => {
+    $('clockBtn').classList.add('busy');
+    setTimeout(() => $('clockBtn').classList.remove('busy'), 5000);
+  });
+})();
+</script>
 </body>
 </html>
