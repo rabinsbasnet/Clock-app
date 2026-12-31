@@ -224,11 +224,12 @@ $('loginBtn').onclick = async () => {
   $('loginErr').textContent = '';
   try {
     await api('/api/login', 'POST', { name: $('name').value.trim(), password: $('password').value, as: loginRole });
+    window.leaving = true;
     location.reload();
   } catch (e) { $('loginErr').textContent = e.message; }
 };
 $('password').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
-$('logout').onclick = async () => { await api('/api/logout', 'POST'); location.reload(); };
+$('logout').onclick = async () => { window.leaving = true; try { await api('/api/logout', 'POST'); } finally { location.reload(); } };
 
 $('pwBtn').onclick = () => $('pwBox').classList.toggle('hidden');
 $('pwSave').onclick = async () => {
@@ -427,11 +428,12 @@ function editRow(i) {
     <td><button class="small" onclick="saveRow(${r.id})">Save</button></td>`;
 }
 async function saveRow(id) {
-  await api('/api/admin/records/' + id, 'PUT', {
-    clock_in: $('e-in').value ? new Date($('e-in').value + ':00+11:00').toISOString() : '',
-    clock_out: $('e-out').value ? new Date($('e-out').value + ':00+11:00').toISOString() : '',
-    rule_id: $('e-rule').value
-  });
+  const at = v => v ? new Date(v.slice(0, 16) + ':00+11:00').toISOString() : '';
+  try {
+    await api('/api/admin/records/' + id, 'PUT', {
+      clock_in: at($('e-in').value), clock_out: at($('e-out').value), rule_id: $('e-rule').value
+    });
+  } catch (e) { return alert('Not saved: ' + e.message); }
   loadSheet();
 }
 $('exportCsv').onclick = () => { window.location = '/api/admin/export.csv'; };
@@ -443,7 +445,7 @@ start();
 (() => {
   const realAlert = window.alert.bind(window);
   window.alert = msg => {
-    if (msg === 'Admins only') return;
+    if (window.leaving || msg === 'Admins only') return;
     if (msg !== 'Login required') return realAlert(msg);
     if ($('login').classList.contains('hidden')) location.reload();
   };
