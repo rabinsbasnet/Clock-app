@@ -81,7 +81,7 @@ app.use(session({
   sameSite: 'lax'
 }));
 app.use(express.static('public'));
-  if (req.body.as && req.body.as !== u.role) return res.status(403).json({ error: 'Please use the ' + (u.role === 'admin' ? 'Admin' : 'Employee') + ' tab' });
+  
 const needLogin = (req, res, next) =>
   req.session.uid ? next() : res.status(401).json({ error: 'Login required' });
 const needAdmin = (req, res, next) =>
@@ -97,6 +97,7 @@ app.post('/api/login', wrap(async (req, res) => {
   const u = await one('SELECT * FROM users WHERE name = ?', [name || '']);
   if (!u || !bcrypt.compareSync(password || '', u.password_hash))
     return res.status(401).json({ error: 'Wrong name or password' });
+  if (req.body.as && req.body.as !== u.role) return res.status(403).json({ error: 'Please use the ' + (u.role === 'admin' ? 'Admin' : 'Employee') + ' tab' });
   req.session.uid = Number(u.id);
   req.session.role = u.role;
   res.json({ id: Number(u.id), name: u.name, role: u.role });
