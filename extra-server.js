@@ -71,6 +71,16 @@ module.exports = ({ app, all, one, run, wrap, needLogin, needAdmin }) => {
     res.json({ ok: true });
   }));
 
+  // What an employee needs to estimate their own pay
+  app.get('/api/my/pay-info', needLogin, wrap(async (req, res) => {
+    const [user, rules, holidays] = await Promise.all([
+      one('SELECT loading_pct FROM users WHERE id = ?', [req.session.uid]),
+      all('SELECT id, name, multiplier, kind FROM rate_rules'),
+      all('SELECT holiday_date, name FROM holidays ORDER BY holiday_date')
+    ]);
+    res.json({ loading: Number(user.loading_pct) || 0, rules, holidays });
+  }));
+
   // Remove an employee but keep their past hours for payroll
   app.delete('/api/admin/users/:id', ...admin, wrap(async (req, res) => {
     const u = await one('SELECT * FROM users WHERE id = ?', [req.params.id]);
