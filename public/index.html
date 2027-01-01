@@ -149,6 +149,8 @@
 
   <div id="tab-holidays" class="card hidden">
     <h3>Public holidays</h3>
+    <button type="button" id="holImport" style="width:100%;margin-bottom:8px">Import all NSW holidays (to end of 2027)</button>
+    <p class="ok" id="holImportMsg" aria-live="polite"></p>
     <p class="hint">Any shift that starts on one of these dates uses the public holiday multiplier.</p>
     <div class="row">
       <input id="holDate" type="date">
@@ -534,8 +536,8 @@ start();
   card.className = 'card';
   card.id = 'myPay';
   card.innerHTML = `<div class="row"><label for="myRate">My hourly rate $</label><input id="myRate" type="number" min="0" step="0.01" inputmode="decimal" placeholder="26.00" style="width:110px"></div>
-    <div class="row"><button type="button" class="small" id="payPrev" aria-label="Previous week">‹</button><input id="payJump" type="date" aria-label="Jump to a week"><button type="button" class="small" id="payNext" aria-label="Next week">›</button></div>
-    <p class="hint" id="payWeek"></p><p id="payHolidays"></p><table id="payTable"></table>
+    <div class="row"><button type="button" class="small" id="payPrev" aria-label="Previous week">‹</button><select id="payCycle" aria-label="Pay cycle" style="flex:1;min-width:0"></select><button type="button" class="small" id="payNext" aria-label="Next week">›</button></div>
+    <p id="payHolidays"></p><table id="payTable"></table>
     <p id="payTotal" aria-live="polite" style="font-weight:800;font-size:1.15rem"></p><p class="hint" id="payNote"></p>`;
   const emp = $('employee');
   (emp.querySelector('.emp-bento') || emp.querySelector('.tiles') || emp.querySelector('.card')).after(card);
@@ -574,7 +576,16 @@ start();
     const week = all.filter(w => w.day >= monday && w.day <= sunday).reverse();
     const sum = (list, k) => list.reduce((t, w) => t + w[k], 0);
 
-    $('payWeek').textContent = label(monday) + ' to ' + label(sunday);
+    const thisMonday = plus(monday, -offset * 7);
+    const oldest = all.length ? Math.floor((new Date(all[all.length - 1].day) - new Date(thisMonday)) / 6048e5) : 0;
+    const short = d => new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+    let options = '';
+    for (let i = Math.max(0, offset); i >= Math.min(oldest, -8, offset); i--) {
+      const start = plus(thisMonday, i * 7);
+      options += `<option value="${i}">${short(start)} – ${short(plus(start, 6))}${i === 0 ? ' (this week)' : i === -1 ? ' (last week)' : ''}</option>`;
+    }
+    if ($('payCycle').dataset.list !== options) { $('payCycle').innerHTML = options; $('payCycle').dataset.list = options; }
+    $('payCycle').value = offset;
     const here = info.holidays.filter(h => h.holiday_date >= monday && h.holiday_date <= sunday);
     const next = info.holidays.find(h => h.holiday_date >= today);
     $('payHolidays').textContent = here.length
@@ -601,12 +612,7 @@ start();
   const refresh = () => { if (!emp.classList.contains('hidden')) { draw(); tagShifts(); } };
 
   $('myRate').oninput = () => { try { localStorage.setItem(key, $('myRate').value); } catch (e) {} draw(); };
-  $('payJump').onchange = () => {
-    if (!$('payJump').value) return;
-    const monday = d => plus(d, -((new Date(d + 'T12:00:00').getDay() + 6) % 7));
-    offset = Math.round((new Date(monday($('payJump').value)) - new Date(monday(dayOf(Date.now())))) / 6048e5);
-    draw();
-  };
+  $('payCycle').onchange = () => { offset = Number($('payCycle').value); draw(); };
   $('payPrev').onclick = () => { offset--; draw(); };
   $('payNext').onclick = () => { offset++; draw(); };
   new MutationObserver(refresh).observe($('myShifts'), { childList: true });
@@ -664,6 +670,40 @@ start();
   (emp.querySelector('.tiles') || clockCard).after(bar);
   bar.after(...tabs.map(t => t[1]));
   open(0);
+})();
+</script>
+<script>
+(() => {
+  const list = `2026-12-25,Christmas Day
+2026-12-26,Boxing Day
+2026-12-28,Boxing Day (additional day)
+2027-01-01,New Year's Day
+2027-01-26,Australia Day
+2027-03-26,Good Friday
+2027-03-27,Easter Saturday
+2027-03-28,Easter Sunday
+2027-03-29,Easter Monday
+2027-04-25,Anzac Day
+2027-04-26,Anzac Day (additional day)
+2027-06-14,King's Birthday
+2027-10-04,Labour Day
+2027-12-25,Christmas Day
+2027-12-26,Boxing Day
+2027-12-27,Christmas Day (additional day)
+2027-12-28,Boxing Day (additional day)`.split('\n').map(line => line.split(','));
+  $('holImport').onclick = async () => {
+    const msg = $('holImportMsg');
+    $('holImport').disabled = true;
+    msg.textContent = 'Importing…';
+    try {
+      const have = new Set((await api('/api/admin/holidays')).map(h => h.holiday_date));
+      const missing = list.filter(([date]) => !have.has(date));
+      for (const [holiday_date, name] of missing) await api('/api/admin/holidays', 'POST', { holiday_date, name });
+      await loadHolidays();
+      msg.textContent = `Added ${missing.length}. Already there: ${list.length - missing.length}.`;
+    } catch (e) { msg.textContent = 'Import stopped: ' + e.message + '. Tap again to finish.'; }
+    $('holImport').disabled = false;
+  };
 })();
 </script>
 </body>
