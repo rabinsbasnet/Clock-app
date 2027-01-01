@@ -42,7 +42,8 @@
   #login .row > *, #pwBox .row > *, #tab-people .row > * { grid-column: 1 / -1; width: 100%; min-width: 0; min-height: 50px; }
   :is(#password, #pwCurrent, #pwNew, #newPass) { grid-column: 1 !important; }
   :is(#password, #pwCurrent, #pwNew, #newPass) + button { grid-column: 2 !important; width: auto !important; }
-  button.big.busy { opacity: .55; pointer-events: none; }
+  #reqForm:not(.hidden) { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(92vw, 420px); max-height: 85vh; overflow: auto; z-index: 60; padding: 18px; border-radius: 24px; background: var(--card); box-shadow: 0 0 0 100vmax rgba(0,0,0,.6); }
+  #reqForm .row, #missedForm:not(.hidden) { display: grid; gap: 10px; margin: 10px 0; }
 </style>
 </head>
 <body class="booting">
@@ -176,6 +177,14 @@
       <button id="exportCsv">Export CSV</button>
     </div>
     <p class="hint">Paid hours already have unpaid breaks taken out. Tap Edit to fix a missed clock-out or change the rate type for a shift.</p>
+    <button id="missedBtn" type="button">Add missed hours</button>
+    <div id="missedForm" class="hidden">
+      <select id="missedUser"></select>
+      <label>Started <input id="missedIn" type="datetime-local"></label>
+      <label>Finished <input id="missedOut" type="datetime-local"></label>
+      <input id="missedBreak" type="number" min="0" placeholder="Unpaid break (minutes)">
+      <button id="missedSave" type="button">Save hours</button>
+    </div>
     <table id="sheet"></table>
   </div>
 </section>
@@ -202,7 +211,25 @@ $('themeBtn').onclick = () => {
   localStorage.setItem('theme', next); applyTheme(next);
 };
 
-async function api(path, method = 'GET', body) {
+const reads = new Map();
+let writing = Promise.resolve();
+function api(path, method = 'GET', body) {
+  if (method !== 'GET') {
+    reads.clear();
+    const done = request(path, method, body).finally(() => reads.clear());
+    writing = done.catch(() => {});
+    return done;
+  }
+  if (!reads.has(path)) {
+    const read = writing.then(() => request(path));
+    reads.set(path, read);
+    const forget = () => { if (reads.get(path) === read) reads.delete(path); };
+    read.then(() => setTimeout(forget, 3000), forget);
+  }
+  return reads.get(path).then(data => structuredClone(data));
+}
+
+async function request(path, method = 'GET', body) {
   const res = await fetch(path, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : {},
@@ -277,23 +304,37 @@ async function loadEmployee() {
     $('timer').textContent = '00:00:00';
     $('statusLine').textContent = 'You are clocked out';
   }
-  btn.onclick = async () => {
-    $('clockErr').textContent = '';
-    try { await api(open ? '/api/clock/out' : '/api/clock/in', 'POST'); loadEmployee(); }
-    catch (e) { $('clockErr').textContent = e.message; }
-  };
-  bBtn.onclick = async () => {
-    $('clockErr').textContent = '';
-    try {
-      if (openBreak) await api('/api/break/end', 'POST');
-      else await api('/api/break/start', 'POST', { paid: $('breakPaid').checked });
-      loadEmployee();
-    } catch (e) { $('clockErr').textContent = e.message; }
-  };
+  btn.disabled = bBtn.disabled = false;
+  btn.onclick = () => act(() => {
+    clearInterval(timerHandle);
+    btn.textContent = open ? 'Clock in' : 'Clock out';
+    btn.className = open ? 'big' : 'big out';
+    $('timer').textContent = '00:00:00';
+    if (!open) {
+      const from = Date.now();
+      timerHandle = setInterval(() => {
+        const s = Math.floor((Date.now() - from) / 1000);
+        $('timer').textContent = [s / 3600, s / 60 % 60, s % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':');
+      }, 1000);
+    }
+  }, open ? '/api/clock/out' : '/api/clock/in');
+  bBtn.onclick = () => act(() => {
+    bBtn.textContent = openBreak ? 'Start break' : 'End break';
+    bBtn.className = openBreak ? 'brk' : 'brkEnd';
+  }, openBreak ? '/api/break/end' : '/api/break/start', openBreak ? undefined : { paid: $('breakPaid').checked });
   $('myShifts').innerHTML = '<tr><th>Date</th><th>Start</th><th>End</th></tr>' +
     shifts.map(s => `<tr><td>${esc(s.shift_date)}</td><td>${esc(s.start_time)}</td><td>${esc(s.end_time)}</td></tr>`).join('');
   $('myRecords').innerHTML = '<tr><th>In</th><th>Out</th><th>Breaks (hrs)</th><th>Paid hours</th></tr>' +
     recent.map(r => `<tr><td>${fmtTime(r.clock_in)}</td><td>${fmtTime(r.clock_out)}</td><td>${r.break_hours}</td><td>${r.clock_out ? r.hours : ''}</td></tr>`).join('');
+}
+
+async function act(paint, path, body) {
+  $('clockErr').textContent = '';
+  $('clockBtn').disabled = $('breakBtn').disabled = true;
+  const done = api(path, 'POST', body);
+  paint();
+  try { await done; } catch (e) { $('clockErr').textContent = e.message; }
+  try { await loadEmployee(); } catch (e) { $('clockBtn').disabled = $('breakBtn').disabled = false; }
 }
 
 const TABS = ['people', 'shifts', 'rates', 'holidays', 'cycles', 'sheet'];
@@ -436,6 +477,26 @@ async function saveRow(id) {
   } catch (e) { return alert('Not saved: ' + e.message); }
   loadSheet();
 }
+$('missedBtn').onclick = async () => {
+  $('missedForm').classList.toggle('hidden');
+  const users = await api('/api/admin/users');
+  $('missedUser').innerHTML = users.filter(u => u.role !== 'admin' && !/\(removed #/.test(u.name))
+    .map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join('');
+};
+$('missedSave').onclick = async () => {
+  const from = $('missedIn').value, to = $('missedOut').value;
+  if (!from || !to) return alert('Pick a start and finish time');
+  $('missedSave').disabled = true;
+  try {
+    await api('/api/admin/records', 'POST', { user_id: $('missedUser').value,
+      clock_in: new Date(from).toISOString(), clock_out: new Date(to).toISOString(), break_minutes: $('missedBreak').value });
+    $('missedIn').value = $('missedOut').value = $('missedBreak').value = '';
+    $('missedForm').classList.add('hidden');
+    alert('Hours added.');
+    loadSheet();
+  } catch (e) { alert('Not saved: ' + e.message); }
+  $('missedSave').disabled = false;
+};
 $('exportCsv').onclick = () => { window.location = '/api/admin/export.csv'; };
 
 start();
@@ -465,10 +526,6 @@ start();
   const sync = () => document.body.classList.toggle('is-employee', !emp.classList.contains('hidden'));
   new MutationObserver(sync).observe(emp, { attributes: true });
   sync();
-  $('clockBtn').addEventListener('click', () => {
-    $('clockBtn').classList.add('busy');
-    setTimeout(() => $('clockBtn').classList.remove('busy'), 5000);
-  });
 })();
 </script>
 </body>
