@@ -528,5 +528,87 @@ start();
   sync();
 })();
 </script>
+<script>
+(() => {
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `<h3>My pay</h3>
+    <label for="myRate">Your base hourly rate ($)</label>
+    <input id="myRate" type="number" min="0" step="0.01" inputmode="decimal" placeholder="e.g. 26.00" style="width:100%">
+    <div class="row" style="margin-top:10px"><button type="button" class="small" id="payPrev">Previous week</button><button type="button" class="small" id="payNext">Next week</button></div>
+    <p class="hint" id="payWeek"></p><p id="payHolidays"></p><table id="payTable"></table>
+    <p id="payTotal" aria-live="polite" style="font-weight:800;font-size:1.25rem"></p><p class="hint" id="payNote"></p>`;
+  const emp = $('employee');
+  (emp.querySelector('.emp-bento') || emp.querySelector('.tiles') || emp.querySelector('.card')).after(card);
+
+  const sydney = { timeZone: 'Australia/Sydney' };
+  const dayOf = d => new Date(d).toLocaleDateString('en-CA', sydney);
+  const label = d => new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
+  const plus = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.toLocaleDateString('en-CA'); };
+  let offset = 0, key = '';
+
+  async function draw() {
+    if (emp.classList.contains('hidden')) return;
+    let me, info, records;
+    try { [me, info, records] = await Promise.all([api('/api/me'), api('/api/my/pay-info'), api('/api/my/timesheet')]); }
+    catch (e) { $('payNote').textContent = 'Couldn’t load pay details: ' + e.message; return; }
+    if (key !== 'payrate-' + me.id) {
+      key = 'payrate-' + me.id;
+      try { $('myRate').value = localStorage.getItem(key) || ''; } catch (e) {}
+    }
+    const rate = Number($('myRate').value) || 0;
+    const holiday = Object.fromEntries(info.holidays.map(h => [h.holiday_date, h.name]));
+    const today = dayOf(Date.now());
+    const monday = plus(today, -((new Date(today + 'T12:00:00').getDay() + 6) % 7) + offset * 7), sunday = plus(monday, 6);
+
+    const work = r => {
+      const day = dayOf(r.clock_in), end = r.clock_out ? new Date(r.clock_out) : new Date();
+      const unpaid = r.breaks.filter(b => !Number(b.paid)).reduce((t, b) => t + ((b.end_at ? new Date(b.end_at) : end) - new Date(b.start_at)), 0);
+      const hours = Math.max(0, end - new Date(r.clock_in) - unpaid) / 36e5;
+      const dow = new Date(day + 'T12:00:00').getDay();
+      const kind = holiday[day] ? 'holiday' : dow === 6 ? 'saturday' : dow === 0 ? 'sunday' : 'weekday';
+      const rule = info.rules.find(x => Number(x.id) === Number(r.rule_id)) || info.rules.find(x => x.kind === kind) || { name: 'Weekday', multiplier: 1 };
+      return { day, hours, rule, pay: hours * rate * rule.multiplier * (1 + info.loading / 100) };
+    };
+    const all = records.map(work);
+    const week = all.filter(w => w.day >= monday && w.day <= sunday).reverse();
+    const sum = (list, k) => list.reduce((t, w) => t + w[k], 0);
+
+    $('payWeek').textContent = label(monday) + ' to ' + label(sunday);
+    const here = info.holidays.filter(h => h.holiday_date >= monday && h.holiday_date <= sunday);
+    const next = info.holidays.find(h => h.holiday_date >= today);
+    $('payHolidays').textContent = here.length
+      ? '🎉 Public holiday this week: ' + here.map(h => label(h.holiday_date) + ', ' + h.name).join('; ')
+      : next ? 'Next public holiday: ' + label(next.holiday_date) + ', ' + next.name : '';
+    $('payTable').innerHTML = '<tr><th>Day</th><th>Hours</th><th>Rate type</th><th>Pay</th></tr>' +
+      (week.map(w => `<tr><td>${label(w.day)}</td><td>${w.hours.toFixed(2)}</td>
+        <td>${holiday[w.day] ? `<span class="pill warn">${esc(holiday[w.day])}</span> ` : ''}${esc(w.rule.name)}${Number(w.rule.multiplier) !== 1 ? ' ×' + w.rule.multiplier : ''}</td>
+        <td>${rate ? money(w.pay) : '-'}</td></tr>`).join('') || '<tr><td colspan="4">No hours this week.</td></tr>');
+    $('payTotal').textContent = `Week: ${sum(week, 'hours').toFixed(2)} hrs` + (rate ? `, about ${money(sum(week, 'pay'))}` : '');
+    $('payNote').textContent = (rate ? `All recorded hours: ${sum(all, 'hours').toFixed(2)}, about ${money(sum(all, 'pay'))}. ` : 'Enter your rate to see your pay. ') +
+      'Estimate before tax' + (info.loading ? `, including ${info.loading}% casual loading` : '') + '. Your rate stays on this device and doesn’t change payroll.';
+  }
+
+  // Mark shifts that fall on a public holiday
+  async function tagShifts() {
+    try {
+      const [info, status] = await Promise.all([api('/api/my/pay-info'), api('/api/clock/status')]);
+      status.shifts.forEach((shift, i) => {
+        const row = $('myShifts').rows[i + 1], h = info.holidays.find(x => x.holiday_date === shift.shift_date);
+        if (row && h && !row.querySelector('.hol')) row.cells[0].insertAdjacentHTML('beforeend', ` <span class="pill warn hol">${esc(h.name)}</span>`);
+      });
+    } catch (e) {}
+  }
+  const refresh = () => { if (!emp.classList.contains('hidden')) { draw(); tagShifts(); } };
+
+  $('myRate').oninput = () => { try { localStorage.setItem(key, $('myRate').value); } catch (e) {} draw(); };
+  $('payPrev').onclick = () => { offset--; draw(); };
+  $('payNext').onclick = () => { offset++; draw(); };
+  new MutationObserver(refresh).observe($('myShifts'), { childList: true });
+  new MutationObserver(refresh).observe(emp, { attributes: true });
+  refresh();
+  setInterval(draw, 60000);
+})();
+</script>
 </body>
 </html>
