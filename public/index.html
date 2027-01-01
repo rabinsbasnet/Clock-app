@@ -532,12 +532,11 @@ start();
 (() => {
   const card = document.createElement('div');
   card.className = 'card';
-  card.innerHTML = `<h3>My pay</h3>
-    <label for="myRate">Your base hourly rate ($)</label>
-    <input id="myRate" type="number" min="0" step="0.01" inputmode="decimal" placeholder="e.g. 26.00" style="width:100%">
-    <div class="row" style="margin-top:10px"><button type="button" class="small" id="payPrev">Previous week</button><button type="button" class="small" id="payNext">Next week</button></div>
+  card.id = 'myPay';
+  card.innerHTML = `<div class="row"><label for="myRate">My hourly rate $</label><input id="myRate" type="number" min="0" step="0.01" inputmode="decimal" placeholder="26.00" style="width:110px"></div>
+    <div class="row"><button type="button" class="small" id="payPrev" aria-label="Previous week">‹</button><input id="payJump" type="date" aria-label="Jump to a week"><button type="button" class="small" id="payNext" aria-label="Next week">›</button></div>
     <p class="hint" id="payWeek"></p><p id="payHolidays"></p><table id="payTable"></table>
-    <p id="payTotal" aria-live="polite" style="font-weight:800;font-size:1.25rem"></p><p class="hint" id="payNote"></p>`;
+    <p id="payTotal" aria-live="polite" style="font-weight:800;font-size:1.15rem"></p><p class="hint" id="payNote"></p>`;
   const emp = $('employee');
   (emp.querySelector('.emp-bento') || emp.querySelector('.tiles') || emp.querySelector('.card')).after(card);
 
@@ -568,8 +567,9 @@ start();
       const dow = new Date(day + 'T12:00:00').getDay();
       const kind = holiday[day] ? 'holiday' : dow === 6 ? 'saturday' : dow === 0 ? 'sunday' : 'weekday';
       const rule = info.rules.find(x => Number(x.id) === Number(r.rule_id)) || info.rules.find(x => x.kind === kind) || { name: 'Weekday', multiplier: 1 };
-      return { day, hours, rule, pay: hours * rate * rule.multiplier * (1 + info.loading / 100) };
+      return { day, hours, rule, from: r.clock_in, to: r.clock_out, rest: Math.round(r.breaks.reduce((t, b) => t + ((b.end_at ? new Date(b.end_at) : end) - new Date(b.start_at)), 0) / 60000), pay: hours * rate * rule.multiplier * (1 + info.loading / 100) };
     };
+    const clock = iso => new Date(iso).toLocaleTimeString('en-AU', { ...sydney, hour: 'numeric', minute: '2-digit' }).replace(/\s*([ap])\.?m\.?/i, '$1').toLowerCase();
     const all = records.map(work);
     const week = all.filter(w => w.day >= monday && w.day <= sunday).reverse();
     const sum = (list, k) => list.reduce((t, w) => t + w[k], 0);
@@ -580,10 +580,9 @@ start();
     $('payHolidays').textContent = here.length
       ? '🎉 Public holiday this week: ' + here.map(h => label(h.holiday_date) + ', ' + h.name).join('; ')
       : next ? 'Next public holiday: ' + label(next.holiday_date) + ', ' + next.name : '';
-    $('payTable').innerHTML = '<tr><th>Day</th><th>Hours</th><th>Rate type</th><th>Pay</th></tr>' +
-      (week.map(w => `<tr><td>${label(w.day)}</td><td>${w.hours.toFixed(2)}</td>
-        <td>${holiday[w.day] ? `<span class="pill warn">${esc(holiday[w.day])}</span> ` : ''}${esc(w.rule.name)}${Number(w.rule.multiplier) !== 1 ? ' ×' + w.rule.multiplier : ''}</td>
-        <td>${rate ? money(w.pay) : '-'}</td></tr>`).join('') || '<tr><td colspan="4">No hours this week.</td></tr>');
+    $('payTable').innerHTML = '<tr><th>Day</th><th>Time</th><th>Break</th><th>Hrs</th><th>Pay</th></tr>' +
+      (week.map(w => `<tr><td>${label(w.day)}${holiday[w.day] ? `<br><span class="pill warn">${esc(holiday[w.day])}</span>` : ''}${w.rule.name !== 'Weekday' ? `<br><small>${esc(w.rule.name)} ×${w.rule.multiplier}</small>` : ''}</td>
+        <td>${clock(w.from)}–${w.to ? clock(w.to) : 'now'}</td><td>${w.rest}m</td><td>${w.hours.toFixed(2)}</td><td>${rate ? money(w.pay) : '-'}</td></tr>`).join('') || '<tr><td colspan="5">No hours this week.</td></tr>');
     $('payTotal').textContent = `Week: ${sum(week, 'hours').toFixed(2)} hrs` + (rate ? `, about ${money(sum(week, 'pay'))}` : '');
     $('payNote').textContent = (rate ? `All recorded hours: ${sum(all, 'hours').toFixed(2)}, about ${money(sum(all, 'pay'))}. ` : 'Enter your rate to see your pay. ') +
       'Estimate before tax' + (info.loading ? `, including ${info.loading}% casual loading` : '') + '. Your rate stays on this device and doesn’t change payroll.';
@@ -602,12 +601,69 @@ start();
   const refresh = () => { if (!emp.classList.contains('hidden')) { draw(); tagShifts(); } };
 
   $('myRate').oninput = () => { try { localStorage.setItem(key, $('myRate').value); } catch (e) {} draw(); };
+  $('payJump').onchange = () => {
+    if (!$('payJump').value) return;
+    const monday = d => plus(d, -((new Date(d + 'T12:00:00').getDay() + 6) % 7));
+    offset = Math.round((new Date(monday($('payJump').value)) - new Date(monday(dayOf(Date.now())))) / 6048e5);
+    draw();
+  };
   $('payPrev').onclick = () => { offset--; draw(); };
   $('payNext').onclick = () => { offset++; draw(); };
   new MutationObserver(refresh).observe($('myShifts'), { childList: true });
   new MutationObserver(refresh).observe(emp, { attributes: true });
   refresh();
   setInterval(draw, 60000);
+})();
+</script>
+<style>
+  #employee .card { padding: 14px; margin-bottom: 10px; }
+  #employee .card:first-child { grid-template-areas: "miso miso" "state button" "timer button" "hint hint" "breaks breaks" "count count" "thanks thanks" "err err"; row-gap: 2px; }
+  #employee .hello { display: none; }
+  #employee #cozy { grid-area: miso; display: flex; align-items: center; gap: 12px; margin: 0 0 8px; background: none; overflow: visible; border-radius: 0; color: var(--text); }
+  #employee #cozy svg { width: 92px; height: 102px; flex: none; background: none; overflow: visible; }
+  #cozy svg > rect, #cozy svg > circle, #cozy svg > path, #cozy svg > ellipse { display: none; }
+  #employee #mBubble { flex: 1; margin: 0; padding: 10px 12px; text-align: left; font-size: .9rem; background: var(--input); color: var(--text); }
+  #employee #mBubble:before { top: 50%; left: -8px; margin: -8px 0 0; border: 8px solid transparent; border-left: 0; border-right-color: var(--input); }
+  #employee #mAct { margin-top: 6px; padding: 6px 14px; }
+  #employee .timer { font-size: 2.3rem; }
+  #employee button.big { width: 88px; height: 88px; font-size: .95rem; }
+  #employee .tiles { gap: 8px; margin-bottom: 10px; }
+  #employee .tile { padding: 8px 10px; border-radius: 16px; }
+  #employee .tabs { margin-bottom: 10px; gap: 6px; }
+  #employee .tabs button { flex: 1 0 auto; padding: 9px 12px; }
+  #employee th, #employee td { padding: 8px 4px; font-size: .85rem; }
+  #employee .tab-off, #employee .emp-bento { display: none !important; }
+  #employee .quick { grid-template-columns: 1fr 1fr; margin-bottom: 8px; }
+</style>
+<script>
+(() => {
+  const emp = $('employee'), clockCard = emp.querySelector('.card');
+  clockCard.prepend($('cozy'));
+  $('cozy').querySelector('svg').setAttribute('viewBox', '100 6 190 210');
+  const card = id => $(id) && $(id).closest('.card');
+  const requests = card('reqTable'), pay = $('myPay');
+
+  // These repeat what Hours & pay already shows. They stay in the page for the older scripts.
+  ['myRecords', 'mySheet'].forEach(id => card(id) && card(id).classList.add('tab-off'));
+  const quick = emp.querySelector('#swapTile .quick');
+  if (quick && requests) requests.prepend(quick);
+  if ($('lockTile')) { $('lockTile').classList.remove('b'); pay.prepend($('lockTile')); }
+
+  const tabs = [['Hours & pay', pay], ['Shifts', card('myShifts')], ['Requests', requests], ['Sudoku', card('grid')]].filter(t => t[1]);
+  const bar = document.createElement('div');
+  bar.className = 'row tabs';
+  const open = index => tabs.forEach(([, panel], i) => {
+    panel.classList.toggle('tab-off', i !== index);
+    bar.children[i].classList.toggle('on', i === index);
+  });
+  tabs.forEach(([name], i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = name; b.onclick = () => open(i);
+    bar.append(b);
+  });
+  (emp.querySelector('.tiles') || clockCard).after(bar);
+  bar.after(...tabs.map(t => t[1]));
+  open(0);
 })();
 </script>
 </body>
