@@ -214,11 +214,21 @@ $('themeBtn').onclick = () => {
 };
 
 const reads = new Map();
+window.problems = [];
+const locate = () => new Promise((resolve, reject) => {
+  const fail = () => reject(new Error('Turn on location (precise) for this site to clock in or out.'));
+  if (!navigator.geolocation) return fail();
+  navigator.geolocation.getCurrentPosition(p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
+    fail, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+});
 let writing = Promise.resolve();
 function api(path, method = 'GET', body) {
   if (method !== 'GET') {
     reads.clear();
-    const done = request(path, method, body).finally(() => reads.clear());
+    const sent = /^\/api\/clock\/(in|out)$/.test(path)
+      ? locate().then(where => request(path, method, where))
+      : request(path, method, body);
+    const done = sent.catch(e => { window.problems.push(path + ': ' + e.message); throw e; }).finally(() => reads.clear());
     writing = done.catch(() => {});
     return done;
   }
@@ -334,8 +344,10 @@ async function act(paint, path, body) {
   $('clockErr').textContent = '';
   $('clockBtn').disabled = $('breakBtn').disabled = true;
   const done = api(path, 'POST', body);
-  paint();
-  try { await done; } catch (e) { $('clockErr').textContent = e.message; }
+  const checking = path.startsWith('/api/clock/');
+  if (checking) $('clockErr').textContent = 'Checking your location…';
+  else paint();
+  try { await done; if (checking) $('clockErr').textContent = ''; } catch (e) { $('clockErr').textContent = e.message; }
   try { await loadEmployee(); } catch (e) { $('clockBtn').disabled = $('breakBtn').disabled = false; }
 }
 
@@ -704,6 +716,149 @@ start();
     } catch (e) { msg.textContent = 'Import stopped: ' + e.message + '. Tap again to finish.'; }
     $('holImport').disabled = false;
   };
+})();
+</script>
+<style>
+  #employee .card:first-child > .status:empty, #employee .thanks:empty, #clockErr:empty { display: none; }
+  #employee .thanks { margin: 6px 0 0; }
+  #breakRow + .status { grid-area: count; }
+</style>
+<script>
+(() => {
+  // "Next shift" skips a shift that has already been worked today
+  const tile = $('tileNext');
+  if (!tile) return;
+  tile.id = 'nextShift';
+  const zone = { timeZone: 'Australia/Sydney' };
+  const dayOf = d => new Date(d).toLocaleDateString('en-CA', zone);
+  const timeOf = d => new Date(d).toLocaleTimeString('en-GB', { ...zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  async function next() {
+    if ($('employee').classList.contains('hidden')) return;
+    try {
+      const { open, recent, shifts } = await api('/api/clock/status');
+      const today = dayOf(Date.now()), now = timeOf(Date.now());
+      const worked = recent.filter(r => r.clock_out && dayOf(r.clock_in) === today).map(r => timeOf(r.clock_out)).sort().pop();
+      const shift = shifts.filter(s => s.shift_date > today || (s.shift_date === today &&
+          (open ? s.start_time > now : worked ? s.start_time >= worked : s.end_time > now)))
+        .sort((a, b) => (a.shift_date + a.start_time).localeCompare(b.shift_date + b.start_time))[0];
+      tile.textContent = shift
+        ? new Date(shift.shift_date + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' + shift.start_time
+        : 'None yet';
+    } catch (e) {}
+  }
+  const watch = new MutationObserver(next);
+  watch.observe($('clockBtn'), { childList: true, attributes: true });
+  watch.observe($('myShifts'), { childList: true });
+  next();
+  setInterval(next, 60000);
+})();
+</script>
+<style>
+  .card, .tile { animation: rise .45s ease backwards; background-image: radial-gradient(320px circle at var(--x, -999px) var(--y, -999px), rgba(167,139,250,.16), transparent 60%); }
+  header strong { background: linear-gradient(110deg, var(--text) 40%, var(--brand) 50%, var(--text) 60%) 0 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shine 4s linear infinite; }
+  .spark { position: fixed; width: 2px; height: 10px; margin: -5px 0 0 -1px; background: var(--brand); pointer-events: none; z-index: 99; animation: spark .4s ease-out forwards; }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+  @keyframes shine { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+  @keyframes spark { from { transform: rotate(var(--a)) translateY(-6px); } to { transform: rotate(var(--a)) translateY(-24px); opacity: 0; } }
+  .calBtn { display: block; text-align: center; padding: 11px; margin-bottom: 6px; border-radius: 999px; background: var(--brand); color: #fff; font-weight: 800; text-decoration: none; }
+</style>
+<script>
+(() => {
+  const el = (tag, props = {}) => Object.assign(document.createElement(tag), props);
+  const safe = fn => async (...a) => { try { await fn(...a); } catch (e) { alert(e.message); } };
+  const button = (textContent, onclick, className = 'small') => el('button', { type: 'button', textContent, onclick, className });
+  const watch = (node, fn) => new MutationObserver(fn).observe(node, { attributes: true, attributeFilter: ['class'] });
+
+  // Saved shift times, and adding one shift to several days
+  const form = $('shiftDate').closest('.row'), slots = el('div', { className: 'row' }), days = el('div', { className: 'row' });
+  form.before(slots); form.after(days);
+  days.innerHTML = '<span class="hint">Also add on, same week:</span>' +
+    ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d, i) => `<label class="chk"><input type="checkbox" value="${i}">${d}</label>`).join('');
+  async function drawSlots() {
+    const list = await api('/api/admin/slots');
+    slots.innerHTML = '';
+    list.forEach(s => slots.append(
+      button(`${s.start_time}–${s.end_time}`, () => { $('shiftStart').value = s.start_time; $('shiftEnd').value = s.end_time; }),
+      button('×', safe(async () => { if (confirm('Delete this saved time?')) { await api('/api/admin/slots/' + s.id, 'DELETE'); await drawSlots(); } }), 'small ghost')));
+    slots.append(button('+ Save these times', safe(async () => {
+      await api('/api/admin/slots', 'POST', { start_time: $('shiftStart').value, end_time: $('shiftEnd').value });
+      await drawSlots();
+    }), 'small ghost'));
+  }
+  watch($('tab-shifts'), () => { if (!$('tab-shifts').classList.contains('hidden')) safe(drawSlots)(); });
+  $('addShift').onclick = safe(async () => {
+    const user_id = $('shiftUser').value, date = $('shiftDate').value, start_time = $('shiftStart').value, end_time = $('shiftEnd').value;
+    if (!user_id || !date || !start_time || !end_time) throw new Error('Pick the employee, date and times');
+    const monday = new Date(date + 'T12:00:00');
+    monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
+    const dates = new Set([date]);
+    days.querySelectorAll('input:checked').forEach(c => { const d = new Date(monday); d.setDate(d.getDate() + Number(c.value)); dates.add(d.toLocaleDateString('en-CA')); });
+    const have = await api('/api/admin/shifts');
+    for (const shift_date of dates) {
+      if (have.some(s => String(s.user_id) === user_id && s.shift_date === shift_date && s.start_time === start_time)) continue;
+      await api('/api/admin/shifts', 'POST', { user_id, shift_date, start_time, end_time });
+    }
+    days.querySelectorAll('input').forEach(c => c.checked = false);
+    await loadShifts();
+  });
+
+  // Reminders that ring even when the app is closed
+  $('myShifts').before(
+    el('a', { href: '/api/my/shifts.ics', className: 'calBtn', textContent: '⏰ Add shift reminders to my calendar' }),
+    el('p', { className: 'hint', textContent: 'Alerts 10 minutes before you start and when you finish. Tap again if your shifts change.' }));
+
+  // Problem reports
+  ['error', 'unhandledrejection'].forEach(type => addEventListener(type, e => window.problems.push(String(e.message || e.reason))));
+  const box = el('div', { className: 'card hidden' });
+  const toggle = button('Report a problem', safe(async () => {
+    box.classList.toggle('hidden');
+    if (box.classList.contains('hidden')) return;
+    if (!$('admin').classList.contains('hidden')) return showReports();
+    box.innerHTML = '<h3>Report a problem</h3>';
+    const text = el('textarea', { rows: 4, placeholder: 'What happened?', style: 'width:100%' });
+    box.append(text, button('Send', safe(async () => {
+      await api('/api/feedback', 'POST', { message: text.value, details: [navigator.userAgent, ...window.problems.slice(-5)].join('\n') });
+      box.classList.add('hidden');
+      alert('Sent to your manager. Thank you!');
+    })));
+    box.scrollIntoView({ behavior: 'smooth' });
+  }), 'ghost hidden');
+  toggle.style.cssText = 'display:block;margin:12px auto;padding:10px 20px';
+  async function showReports() {
+    const list = await api('/api/admin/feedback');
+    box.innerHTML = '<h3>Problem reports</h3>' + (list.length ? '' : '<p class="hint">No reports.</p>');
+    list.forEach(r => {
+      const text = `${r.name}, ${fmtTime(r.created_at)}\n${r.message}`;
+      box.append(el('p', { textContent: text, style: 'white-space:pre-line' }),
+        button('Copy', () => navigator.clipboard.writeText(text + '\n' + r.details)), ' ',
+        button('Done', safe(async () => { await api('/api/admin/feedback/' + r.id, 'DELETE'); await showReports(); }), 'small danger'));
+    });
+    box.scrollIntoView({ behavior: 'smooth' });
+  }
+  document.querySelector('main').append(toggle, box);
+  const signedIn = () => {
+    toggle.classList.toggle('hidden', !$('login').classList.contains('hidden'));
+    toggle.textContent = $('admin').classList.contains('hidden') ? 'Report a problem' : 'Problem reports';
+  };
+  watch($('login'), signedIn); watch($('admin'), signedIn); signedIn();
+
+  // Effects modelled on React Bits: spotlight cards and click sparks
+  addEventListener('pointermove', e => {
+    const card = e.target.closest?.('.card, .tile');
+    if (!card) return;
+    const r = card.getBoundingClientRect();
+    card.style.setProperty('--x', e.clientX - r.left + 'px');
+    card.style.setProperty('--y', e.clientY - r.top + 'px');
+  });
+  addEventListener('pointerdown', e => {
+    if (!e.target.closest?.('button') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    for (let i = 0; i < 8; i++) {
+      const s = el('i', { className: 'spark' });
+      s.style.cssText = `left:${e.clientX}px;top:${e.clientY}px;--a:${i * 45}deg`;
+      document.body.append(s);
+      setTimeout(() => s.remove(), 450);
+    }
+  });
 })();
 </script>
 </body>
